@@ -27,10 +27,16 @@ describe("сон", () => {
     ]);
   });
 
-  it("нулевой, огромный и будущий сон отбрасывается", () => {
-    const p = planIngest(parseIngestBody([{ type: "sleep", hours: 0 }, { type: "sleep", hours: 20 }, { type: "sleep", date: "2026-11-27", hours: 7 }]).items, ctx);
+  it("нулевой, больше суток и будущий сон отбрасывается", () => {
+    const p = planIngest(parseIngestBody([{ type: "sleep", hours: 0 }, { type: "sleep", hours: 30 }, { type: "sleep", date: "2026-11-27", hours: 7 }]).items, ctx);
     expect(p.sleep).toEqual([]);
     expect(p.skipped).toBe(3);
+  });
+
+  it("сон больше 14 часов не сохраняется: это двойной счёт часов и телефона", () => {
+    const p = planIngest(parseIngestBody([{ type: "sleep", minutes: 945 }, { type: "sleep", date: "2026-11-25", hours: 14 }]).items, ctx);
+    expect(p.suspiciousSleep).toEqual([{ date: "2026-11-26", hours: 15.75 }]);
+    expect(p.sleep).toEqual([{ date: "2026-11-25", hours: 14 }]);
   });
 });
 

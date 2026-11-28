@@ -823,6 +823,7 @@
       "steps": [
         "Trigger Time of Day, e.g. 10:00, daily.",
         "Find Health Samples: type Sleep Analysis, start date in the last 1 day; add a Value filter: not In Bed and not Awake.",
+        "In the same action add the filter Source is your Apple Watch. Otherwise sleep from the watch and the iPhone (or a sleep app) adds up and one night counts twice.",
         "Get Details of Health Samples: Duration.",
         "Calculate Statistics: Sum. If Shortcuts returns seconds instead of minutes, Status detects it."
       ]

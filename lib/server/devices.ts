@@ -68,6 +68,11 @@ export async function handleIngest(db: Db, req: Request): Promise<Response> {
   const dup = (logged?.results ?? []).filter((r) => r.status === "duplicate").length;
   const parts = [
     ...plan.sleep.map((s) => (en ? `sleep ${s.hours} h (${s.date})` : `сон ${s.hours} ч (${s.date})`)),
+    ...plan.suspiciousSleep.map((s) =>
+      en
+        ? `sleep ${s.hours} h (${s.date}) NOT saved: looks like one night counted twice (watch + phone). In "Find Health Samples" add the filter Source is your Apple Watch`
+        : `сон ${s.hours} ч (${s.date}) НЕ сохранён: похоже, одна ночь посчитана дважды (часы + телефон). В «Найти образцы здоровья» добавь фильтр «Источник» — твои Apple Watch`,
+    ),
     ...plan.entries.map((e) => `${e.description} ${e.focus_minutes} ${en ? "min" : "мин"} (${e.date})`),
   ];
   const message =
@@ -81,6 +86,7 @@ export async function handleIngest(db: Db, req: Request): Promise<Response> {
     ok: true,
     message,
     sleep: plan.sleep,
+    not_saved_sleep: plan.suspiciousSleep,
     entries: logged?.results ?? [],
     status: logged?.status ?? null,
     skipped: plan.skipped,

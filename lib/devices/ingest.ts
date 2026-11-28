@@ -154,8 +154,16 @@ export interface DeviceLogItem {
 export interface IngestPlan {
   entries: DeviceLogItem[];
   sleep: { date: IsoDate; hours: number }[];
+  /** сон длиннее MAX_SLEEP_HOURS: почти всегда двойной счёт (часы + телефон), не сохраняем */
+  suspiciousSleep: { date: IsoDate; hours: number }[];
   skipped: number;
 }
+
+/**
+ * Больше этого — не верим: «Команды» складывают образцы сна из всех источников (Apple Watch,
+ * iPhone, приложения сна), и одна ночь считается дважды. Лучше спросить, чем испортить HP.
+ */
+export const MAX_SLEEP_HOURS = 14;
 
 /** Шагов в минуту обычной ходьбы — для оценки, если часы прислали только шаги. */
 export const STEPS_PER_MINUTE = 100;
@@ -170,7 +178,7 @@ export function planIngest(
   items: IngestItem[],
   ctx: { today: IsoDate; locale: "ru" | "en"; skills: UserSkillRef[]; timeZone?: string },
 ): IngestPlan {
-  const plan: IngestPlan = { entries: [], sleep: [], skipped: 0 };
+  const plan: IngestPlan = { entries: [], sleep: [], suspiciousSleep: [], skipped: 0 };
   const en = ctx.locale === "en";
   const alloc = (name: string) => {
     const id = matchSkill(name, ctx.skills);
@@ -189,11 +197,13 @@ export function planIngest(
         let h = it.hours ?? (it.minutes !== undefined ? it.minutes / 60 : it.seconds !== undefined ? it.seconds / 3600 : null);
         if (h !== null && it.hours !== undefined && h > 60 && h <= 960) h = h / 60;
         if (h !== null && it.minutes !== undefined && it.minutes > 960) h = it.minutes / 3600;
-        if (h === null || !(h > 0) || h > 16) {
+        if (h === null || !(h > 0) || h > 24) {
           plan.skipped += 1;
           break;
         }
-        plan.sleep.push({ date, hours: Math.round(h * 4) / 4 });
+        const hours = Math.round(h * 4) / 4;
+        if (hours > MAX_SLEEP_HOURS) plan.suspiciousSleep.push({ date, hours });
+        else plan.sleep.push({ date, hours });
         break;
       }
       case "workout": {
