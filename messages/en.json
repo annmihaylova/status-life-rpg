@@ -544,7 +544,13 @@
     "viaClaude": "Report parsing in the app is not connected yet. Copy the report and paste it into a chat with Claude where the Status connector is on: it will split the day into skills and log drafts.",
     "copyForClaude": "Copy for Claude",
     "copiedForClaude": "Copied",
-    "pasteInClaude": "Now paste the text into a chat with Claude (the Status connector must be on)."
+    "pasteInClaude": "Now paste the text into a chat with Claude (the Status connector must be on).",
+    "save": "Save report",
+    "saving": "Saving…",
+    "savedWithRoutine": "Report saved. Your AI will process it at {time} and put drafts in the Journal; you just confirm them.",
+    "savedNoRoutine": "Report saved. Tell Claude \"process my Status reports\": it will split the day into skills and put drafts in the Journal.",
+    "routineHint": "Daily review is set up: your AI picks up reports at {time}.",
+    "noRoutineHint": "To have reports processed every day automatically, tell Claude with the Status connector: \"set up Status\"."
   },
   "settings": {
     "title": "Settings",
@@ -595,6 +601,13 @@
       "deleting": "Deleting…",
       "cancel": "Cancel",
       "exporting": "Preparing the archive…"
+    },
+    "routine": {
+      "title": "Daily report review",
+      "on": "Set up: {client} processes reports at {time}; the reminder to record a report comes at {report}.",
+      "off": "Not set up. Tell Claude (or ChatGPT) with the Status connector: \"set up Status\". The AI will ask when you record your report and create a daily task: every evening it processes the report and puts drafts in the Journal.",
+      "allow": "So the task doesn't wait for you, allow the Status tools without confirmation (Always allow) in the Status connector settings in Claude.",
+      "step": "Say \"set up Status\": the AI asks when you record your report and creates the daily review task."
     }
   },
   "oauth": {

@@ -127,7 +127,7 @@ describe("MCP: доступ", () => {
     expect(r.body.result.instructions).toContain("ФОКУСНОЕ время");
   });
 
-  it("семь инструментов из SPEC 7.3 и два для письма недели", async () => {
+  it("инструменты SPEC 7.3, письмо недели, замеры и ежедневный разбор отчётов", async () => {
     const r = await rpc(tokenA, "tools/list");
     const names = r.body.result.tools.map((t: { name: string }) => t.name).sort();
     expect(names).toEqual(
@@ -142,6 +142,10 @@ describe("MCP: доступ", () => {
         "get_week_summary",
         "save_week_letter",
         "record_measurement",
+        "get_setup",
+        "save_daily_routine",
+        "get_pending_reports",
+        "complete_report",
       ].sort(),
     );
   });
@@ -310,5 +314,55 @@ describe("MCP: лимит запросов", () => {
     for (let i = 0; i < 4; i++) results.push((await takeSlot(db, U, "mcp", 3)).ok);
     expect(results).toEqual([true, true, true, false]);
     await sql`delete from auth.users where id = ${U}`;
+  });
+});
+
+describe("MCP: ежедневный разбор отчётов агентом", () => {
+  it("не настроено → get_status подсказывает, get_setup даёт инструкцию и текст задачи", async () => {
+    const s = await call(tokenA, "get_status");
+    expect(s.setup_needed).toBe(true);
+    const setup = await call(tokenA, "get_setup");
+    expect(setup.daily_routine).toBeNull();
+    expect(setup.routine_prompt).toContain("get_pending_reports");
+    expect(setup.how_to).toContain("save_daily_routine");
+  });
+
+  it("save_daily_routine: время отчёта = напоминание, разбор через час, неверное время — ошибка", async () => {
+    expect((await call(tokenA, "save_daily_routine", { report_time: "вечером" })).ok).toBe(false);
+    const r = await call(tokenA, "save_daily_routine", { report_time: "9pm" });
+    expect(r.daily_routine).toMatchObject({ client: "claude", report_time: "21:00", routine_time: "22:00" });
+    const [n] = await sql`select checkin_local_time, channels from notification_settings where user_id = ${A}`;
+    expect(n.checkin_local_time).toBe("21:00");
+    expect(n.channels.push).toBe(true);
+    expect((await call(tokenA, "get_status")).setup_needed).toBeUndefined();
+    expect((await call(tokenA, "get_setup")).daily_routine.routine_time).toBe("22:00");
+  });
+
+  it("сохранённый отчёт → get_pending_reports → черновики с report_id → complete_report; чужие не видны", async () => {
+    const [rep] = await sql`insert into checkins (user_id, date, transcript, status)
+                            values (${A}, ${TODAY}, 'Два часа читала статьи по биологии, было много нового', 'pending') returning id`;
+    const [other] = await sql`insert into checkins (user_id, date, transcript, status)
+                              values (${B}, ${TODAY}, 'чужой отчёт про шахматы', 'pending') returning id`;
+    const pending = await call(tokenA, "get_pending_reports");
+    expect(pending.reports.map((r: { report_id: string }) => r.report_id)).toContain(rep.id);
+    expect(JSON.stringify(pending)).not.toContain(other.id);
+
+    const logged = await call(tokenA, "log_activities", {
+      activities: [activity({ description: "Чтение статей по биологии", focus_minutes: 100, report_id: rep.id, client_ref: `report-${rep.id}-1` })],
+    });
+    const [e] = await sql`select checkin_id from activity_entries where id = ${logged.results[0].id}`;
+    expect(e.checkin_id).toBe(rep.id);
+
+    // чужой отчёт не привязывается и не закрывается
+    const foreign = await call(tokenA, "log_activities", { activities: [activity({ report_id: other.id })] });
+    const [f] = await sql`select checkin_id from activity_entries where id = ${foreign.results[0].id}`;
+    expect(f.checkin_id).toBeNull();
+    expect((await call(tokenA, "complete_report", { report_id: other.id })).ok).toBe(false);
+
+    expect((await call(tokenA, "complete_report", { report_id: rep.id })).ok).toBe(true);
+    const after = await call(tokenA, "get_pending_reports");
+    expect(after.reports.map((r: { report_id: string }) => r.report_id)).not.toContain(rep.id);
+    const [o] = await sql`select status from checkins where id = ${other.id}`;
+    expect(o.status).toBe("pending");
   });
 });

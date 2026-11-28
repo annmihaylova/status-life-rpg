@@ -22,7 +22,7 @@ import { mutateAndRecompute } from "@/lib/server/game/mutate";
 import { recomputeUser } from "@/lib/server/game/recompute";
 import { LlmError, parseCheckinWithLlm } from "@/lib/server/llm/checkin";
 import { LLM_CONFIG } from "@/lib/server/llm/config";
-import { takeLlmSlot } from "@/lib/server/rate-limit";
+import { takeLlmSlot, takeSlot } from "@/lib/server/rate-limit";
 import { requireUserId } from "@/lib/server/session";
 import type { ActionResult } from "./game";
 
@@ -30,6 +30,30 @@ const submitSchema = z.object({
   day: z.enum(["today", "yesterday"]),
   transcript: z.string().trim().min(10).max(LLM_CONFIG.maxTranscriptChars),
 });
+
+/**
+ * Сохранить отчёт без разбора (ключа API нет): его заберёт ИИ-агент пользователя через коннектор
+ * (get_pending_reports) — по ежедневной задаче или по просьбе «разбери мои отчёты».
+ */
+export async function saveReport(input: z.input<typeof submitSchema>): Promise<{ checkinId?: string; error?: string }> {
+  const userId = await requireUserId();
+  const parsedInput = submitSchema.safeParse(input);
+  if (!parsedInput.success) return { error: "checkin_too_short" };
+  const v = parsedInput.data;
+  if (!(await takeSlot(adminDb(), userId, "game")).ok) return { error: "rate_limited" };
+  const id = await withUser(userId, async (tx) => {
+    const [p] = await tx.select({ tz: profiles.timezone }).from(profiles).where(eq(profiles.id, userId));
+    const today = localDate(new Date(), p?.tz || "UTC");
+    const date = v.day === "today" ? today : addDays(today, -1);
+    const [row] = await tx
+      .insert(checkins)
+      .values({ userId, date, transcript: v.transcript, status: "pending" })
+      .returning({ id: checkins.id });
+    return row.id;
+  });
+  revalidatePath("/checkin");
+  return { checkinId: id };
+}
 
 /**
  * Вечерний отчёт (SPEC 4.2): текст → Claude → черновики. Черновики не дают опыта,

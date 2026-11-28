@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useState, useTransition } from "react";
-import { submitCheckin } from "@/app/actions/checkin";
+import { saveReport, submitCheckin } from "@/app/actions/checkin";
 import { VoiceInput } from "@/components/game/voice-input";
 import { Button, Chip, Panel } from "@/components/ui/primitives";
 import { appendTranscript, claudePrompt } from "@/lib/checkin/voice";
@@ -13,7 +13,16 @@ import { appendTranscript, claudePrompt } from "@/lib/checkin/voice";
  * разбирает отчёт сама; если нет — текст одной кнопкой уходит Claude, и он записывает день
  * через коннектор Status.
  */
-export function CheckinForm({ available, maxChars }: { available: boolean; maxChars: number }) {
+export function CheckinForm({
+  available,
+  maxChars,
+  routineTime,
+}: {
+  available: boolean;
+  maxChars: number;
+  /** когда ИИ-агент разбирает отчёты (настраивается в Claude), null — не настроено */
+  routineTime: string | null;
+}) {
   const t = useTranslations("checkin");
   const tc = useTranslations("common");
   const locale = useLocale();
@@ -22,9 +31,16 @@ export function CheckinForm({ available, maxChars }: { available: boolean; maxCh
   const [day, setDay] = useState<"today" | "yesterday">("today");
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [saved, setSaved] = useState(false);
   const [pending, start] = useTransition();
 
-  const onVoice = useCallback((chunk: string) => setText((prev) => appendTranscript(prev, chunk, maxChars)), [maxChars]);
+  const onVoice = useCallback(
+    (chunk: string) => {
+      setSaved(false);
+      setText((prev) => appendTranscript(prev, chunk, maxChars));
+    },
+    [maxChars],
+  );
   const ready = text.trim().length >= 10;
 
   const copyForClaude = async () => {
@@ -44,7 +60,10 @@ export function CheckinForm({ available, maxChars }: { available: boolean; maxCh
       <VoiceInput lang={locale} onFinal={onVoice} />
       <textarea
         value={text}
-        onChange={(e) => setText(e.target.value.slice(0, maxChars))}
+        onChange={(e) => {
+          setSaved(false);
+          setText(e.target.value.slice(0, maxChars));
+        }}
         rows={9}
         placeholder={t("placeholder")}
         aria-label={t("label")}
@@ -85,12 +104,41 @@ export function CheckinForm({ available, maxChars }: { available: boolean; maxCh
           {pending && <p className="text-center text-xs text-muted">{t("parsingHint")}</p>}
         </>
       ) : (
-        <div className="space-y-2 rounded-xl border border-panel-border p-3">
-          <p className="text-xs text-muted">{t("viaClaude")}</p>
-          <Button className="w-full" disabled={!ready} onClick={copyForClaude}>
-            {copied ? t("copiedForClaude") : t("copyForClaude")}
-          </Button>
-          {copied && <p className="text-xs text-accent">{t("pasteInClaude")}</p>}
+        <div className="space-y-2">
+          {saved ? (
+            <p role="status" className="rounded-xl border border-accent/50 bg-accent/5 p-3 text-sm">
+              {routineTime ? t("savedWithRoutine", { time: routineTime }) : t("savedNoRoutine")}
+            </p>
+          ) : (
+            <Button
+              className="w-full"
+              disabled={pending || !ready}
+              onClick={() =>
+                start(async () => {
+                  setError(null);
+                  try {
+                    const r = await saveReport({ day, transcript: text });
+                    if (r.error) setError(tc(`errors.${r.error}`));
+                    else {
+                      setSaved(true);
+                      setText("");
+                      router.refresh();
+                    }
+                  } catch {
+                    setError(tc("errors.generic"));
+                  }
+                })
+              }
+            >
+              {pending ? t("saving") : t("save")}
+            </Button>
+          )}
+          <p className="text-xs text-muted">{routineTime ? t("routineHint", { time: routineTime }) : t("noRoutineHint")}</p>
+          {!saved && (
+            <button type="button" disabled={!ready} onClick={copyForClaude} className="text-xs text-muted underline disabled:opacity-50">
+              {copied ? t("copiedForClaude") : t("copyForClaude")}
+            </button>
+          )}
         </div>
       )}
       {error && (

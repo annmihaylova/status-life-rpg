@@ -4,6 +4,7 @@ import { getLocale, getTranslations } from "next-intl/server";
 import { Panel } from "@/components/ui/primitives";
 import { withUser } from "@/lib/db";
 import { apiTokens, notificationSettings, profiles, pushSubscriptions, userSettings } from "@/lib/db/schema";
+import { readAgentRoutine } from "@/lib/agent/routine";
 import { requireUserId } from "@/lib/server/session";
 import { DevicesPanel } from "./devices";
 import { ReminderSettings } from "./reminders";
@@ -31,6 +32,7 @@ export default async function SettingsPage() {
       autoConfirm: s?.auto ?? false,
       reminder: { enabled: n?.enabled ?? true, time: n?.checkinLocalTime ?? "21:00", timeZone: p?.tz || "UTC" },
       devices: devices.length,
+      routine: readAgentRoutine(n?.channels),
     };
   });
   const fmt = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
@@ -53,6 +55,7 @@ export default async function SettingsPage() {
           <li>{t("ai.step3")}</li>
           <li>{t("ai.step4")}</li>
           <li>{t("ai.step5")}</li>
+          <li>{t("routine.step")}</li>
         </ol>
         <details>
           <summary className="cursor-pointer text-muted">{t("ai.instructionsTitle")}</summary>
@@ -63,6 +66,19 @@ export default async function SettingsPage() {
           <summary className="cursor-pointer text-muted">{t("ai.chatgptTitle")}</summary>
           <p className="mt-2 text-xs">{t("ai.chatgpt")}</p>
         </details>
+      </Panel>
+
+      <Panel title={t("routine.title")} className="space-y-2 text-sm">
+        <p>
+          {data.routine
+            ? t("routine.on", {
+                client: { claude: "Claude", chatgpt: "ChatGPT" }[data.routine.client] ?? "ИИ",
+                time: data.routine.routine_time,
+                report: data.routine.report_time,
+              })
+            : t("routine.off")}
+        </p>
+        <p className="text-xs text-muted">{t("routine.allow")}</p>
       </Panel>
 
       <Panel title={t("ai.connected")} className="space-y-4">

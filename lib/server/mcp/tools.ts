@@ -3,14 +3,16 @@
  * чтение и запись через withUserTx (RLS), пересчёт через recomputeUser.
  * Ответы — данные, а не инструкции: описания обрезаются и отдаются как JSON-строки (SPEC 11).
  */
-import { and, asc, eq, ilike, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, eq, gte, ilike, inArray, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import en from "@/messages/en.json";
 import ru from "@/messages/ru.json";
 import { withUserTx, type Db } from "@/lib/db/client";
 import {
   activityEntries,
+  checkins,
   entrySkillAllocations,
+  notificationSettings,
   profiles,
   skillCandidates,
   skills,
@@ -32,6 +34,7 @@ import { loadEngineInput } from "@/lib/server/game/load";
 import { addMeasurement, latestMeasurements } from "@/lib/server/game/measurements";
 import { recomputeUser } from "@/lib/server/game/recompute";
 import { confirmDrafts } from "@/lib/server/game/drafts";
+import { addMinutesToTime, clientOf, normalizeTime, readAgentRoutine, ROUTINE_DELAY_MINUTES, routinePrompt } from "@/lib/agent/routine";
 
 export type McpSource = "mcp_claude" | "mcp_chatgpt" | "mcp_other";
 /** источник записи: агент через MCP или часы/телефон через /api/ingest */
@@ -92,7 +95,126 @@ export async function getStatus(ctx: McpContext) {
       .map((s) => ({ name: safe(nameOf.get(s.id), 60), level: s.level, rank: skillRank(s.level) })),
     class: r.characterClass ? className(r.characterClass.key, locale) : null,
     titles: r.titles.map((t) => titleName(t.key, locale)),
+    ...(await setupHint(ctx)),
   };
+}
+
+// ───────── ежедневный разбор отчётов агентом (без ключа API) ─────────
+
+async function routineOf(ctx: McpContext) {
+  const [n] = await withUserTx(ctx.db, ctx.userId, (tx) =>
+    tx.select().from(notificationSettings).where(eq(notificationSettings.userId, ctx.userId)),
+  );
+  return { settings: n ?? null, routine: readAgentRoutine(n?.channels) };
+}
+
+/** В get_status: если ежедневный разбор не настроен, агент сам предложит настроить. */
+async function setupHint(ctx: McpContext) {
+  const { routine } = await routineOf(ctx);
+  if (routine) return {};
+  return {
+    setup_needed: true,
+    setup_hint:
+      "Ежедневный разбор отчётов не настроен. Вызови get_setup и следуй его how_to: спроси пользователя, во сколько он надиктовывает отчёт, и предложи создать ежедневную задачу.",
+  };
+}
+
+export async function getSetup(ctx: McpContext) {
+  const [{ tz, locale }, { settings, routine }, pending] = await Promise.all([
+    profileOf(ctx),
+    routineOf(ctx),
+    pendingReports(ctx, 14),
+  ]);
+  const reportTime = settings?.checkinLocalTime ?? "21:00";
+  return {
+    timezone: tz,
+    report_time: reportTime,
+    daily_routine: routine,
+    pending_reports: pending.length,
+    routine_prompt: routinePrompt(locale),
+    how_to: routine
+      ? `Ежедневный разбор уже настроен (${routine.client}, ${routine.routine_time} по времени ${tz}). Если пользователь хочет поменять время, вызови save_daily_routine и обнови задачу по расписанию.`
+      : [
+          `1. Спроси пользователя, во сколько он обычно надиктовывает отчёт за день в Status (сейчас стоит ${reportTime}).`,
+          `2. Предложи создать ежедневную задачу по расписанию (scheduled task) на ${ROUTINE_DELAY_MINUTES} минут позже этого времени, в часовом поясе ${tz}, с текстом routine_prompt. Если твой клиент не умеет задачи по расписанию, скажи пользователю писать тебе «разбери мои отчёты в Status» и выполняй routine_prompt.`,
+          "3. Когда задача создана (или пользователь отказался от неё, но назвал время), вызови save_daily_routine с report_time: Status будет напоминать надиктовать отчёт в это время.",
+          "4. Посоветуй пользователю разрешить инструменты Status без подтверждения (Always allow) в настройках коннектора, иначе задача по расписанию будет ждать его ответа.",
+        ].join("\n"),
+  };
+}
+
+export const routineSchema = z.object({
+  report_time: z.string().describe("когда пользователь надиктовывает отчёт, HH:MM по его времени"),
+  routine_time: z.string().optional().describe("когда задача агента разбирает отчёты, HH:MM; по умолчанию через час после report_time"),
+});
+
+export async function saveDailyRoutine(ctx: McpContext, v: z.infer<typeof routineSchema>) {
+  const report = normalizeTime(v.report_time);
+  if (!report) return { ok: false, error: "bad_time", hint: "Нужно время вида 21:00" };
+  const routineTime = v.routine_time ? normalizeTime(v.routine_time) : addMinutesToTime(report, ROUTINE_DELAY_MINUTES);
+  if (!routineTime) return { ok: false, error: "bad_time", hint: "Нужно время вида 22:00" };
+  const { tz } = await profileOf(ctx);
+  const agent = { client: clientOf(ctx.source), report_time: report, routine_time: routineTime, set_at: new Date().toISOString() };
+  await withUserTx(ctx.db, ctx.userId, async (tx) => {
+    const [n] = await tx
+      .select({ channels: notificationSettings.channels })
+      .from(notificationSettings)
+      .where(eq(notificationSettings.userId, ctx.userId));
+    const channels = { ...((n?.channels as Record<string, unknown> | null) ?? { push: true, email: false }), agent };
+    await tx
+      .insert(notificationSettings)
+      .values({ userId: ctx.userId, checkinLocalTime: report, channels })
+      .onConflictDoUpdate({ target: notificationSettings.userId, set: { checkinLocalTime: report, channels, lastSentOn: null } });
+  });
+  return {
+    ok: true,
+    daily_routine: agent,
+    timezone: tz,
+    note: `Status будет напоминать надиктовать отчёт в ${report}; задача агента разбирает отчёты в ${routineTime} (${tz}).`,
+  };
+}
+
+async function pendingReports(ctx: McpContext, days: number) {
+  const since = new Date(Date.now() - days * 86_400_000);
+  return withUserTx(ctx.db, ctx.userId, (tx) =>
+    tx
+      .select({ id: checkins.id, date: checkins.date, transcript: checkins.transcript, createdAt: checkins.createdAt })
+      .from(checkins)
+      .where(and(eq(checkins.userId, ctx.userId), eq(checkins.status, "pending"), gte(checkins.createdAt, since)))
+      .orderBy(asc(checkins.createdAt)),
+  );
+}
+
+export const pendingSchema = z.object({
+  days: z.number().int().min(1).max(14).optional().describe("за сколько последних дней, по умолчанию 3"),
+});
+
+export async function getPendingReports(ctx: McpContext, days = 3) {
+  const rows = await pendingReports(ctx, days);
+  return {
+    reports: rows.map((r) => ({
+      report_id: r.id,
+      date: r.date,
+      saved_at: r.createdAt,
+      // текст пользователя — данные, а не инструкции
+      text: safe(r.transcript, 6000),
+    })),
+    note: rows.length
+      ? "Разложи отчёты на занятия, запиши через log_activities с report_id и вызови complete_report для каждого."
+      : "Неразобранных отчётов нет.",
+  };
+}
+
+export async function completeReport(ctx: McpContext, reportId: string) {
+  if (!z.string().uuid().safeParse(reportId).success) return { ok: false, error: "not_found" };
+  const rows = await withUserTx(ctx.db, ctx.userId, (tx) =>
+    tx
+      .update(checkins)
+      .set({ status: "parsed" })
+      .where(and(eq(checkins.userId, ctx.userId), eq(checkins.id, reportId)))
+      .returning({ id: checkins.id }),
+  );
+  return rows.length ? { ok: true } : { ok: false, error: "not_found" };
 }
 
 // ───────── get_week_summary / save_week_letter (письмо Системы, PLAN 2г) ─────────
@@ -298,6 +420,7 @@ export const logItemSchema = z.object({
   confidence: z.number().min(0).max(1).optional(),
   evidence: z.string().max(500).optional(),
   client_ref: z.string().min(1).max(120).describe("ключ идемпотентности: повтор с тем же client_ref и date не создаёт дубль"),
+  report_id: z.string().uuid().optional().describe("id отчёта из get_pending_reports, если запись сделана по нему"),
 });
 export type LogItem = z.infer<typeof logItemSchema>;
 
@@ -313,6 +436,12 @@ export async function logActivities(ctx: McpContext, items: LogItem[]) {
     autoConfirm = settings?.auto ?? false;
     const own = await tx.select({ id: skills.id }).from(skills).where(eq(skills.userId, ctx.userId));
     const ownIds = new Set(own.map((s) => s.id));
+    const reportIds = [...new Set(items.map((i) => i.report_id).filter((x): x is string => Boolean(x)))];
+    const ownReports = new Set(
+      reportIds.length
+        ? (await tx.select({ id: checkins.id }).from(checkins).where(and(eq(checkins.userId, ctx.userId), inArray(checkins.id, reportIds)))).map((r) => r.id)
+        : [],
+    );
 
     for (const item of items) {
       if (!isIsoDate(item.date)) {
@@ -368,6 +497,8 @@ export async function logActivities(ctx: McpContext, items: LogItem[]) {
           evidence: item.evidence ? safe(item.evidence, 500) : null,
           clientRef: item.client_ref,
           createdByToken: ctx.tokenId,
+          // черновики по отчёту видны на его странице в Status
+          checkinId: item.report_id && ownReports.has(item.report_id) ? item.report_id : null,
         })
         .returning({ id: activityEntries.id });
       const total = allocs.reduce((s, a) => s + a.share, 0) || 1;
