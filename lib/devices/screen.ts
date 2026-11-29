@@ -42,3 +42,9 @@ export function formatMinutes(min: number, locale: "ru" | "en"): string {
   if (h === 0) return `${rest} ${mu}`;
   return rest ? `${h} ${hu} ${rest} ${mu}` : `${h} ${hu}`;
 }
+
+/** Ссылка для автоматизации «Приложение открыто / закрыто»; название — только если своё. */
+export function screenLinkUrl(origin: string, token: string, event: "open" | "close", app?: string): string {
+  const name = app?.trim();
+  return `${origin}/api/app/${event}?k=${token}${name ? `&app=${encodeURIComponent(name)}` : ""}`;
+}

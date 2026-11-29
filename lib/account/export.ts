@@ -47,7 +47,16 @@ export interface ExportData {
   tables: Record<UserTable, Row[]>;
 }
 
+/** Ключ ссылок экранного времени живёт в channels.screen.link_token — в выгрузку не попадает. */
+function dropScreenLinkToken(r: Row): Row {
+  const ch = r.channels as { screen?: Record<string, unknown> } | null | undefined;
+  if (!ch?.screen || !("link_token" in ch.screen)) return r;
+  const screen = Object.fromEntries(Object.entries(ch.screen).filter(([k]) => k !== "link_token"));
+  return { ...r, channels: { ...ch, screen } };
+}
+
 export function redact(table: UserTable, rows: Row[]): Row[] {
+  if (table === "notification_settings") rows = rows.map(dropScreenLinkToken);
   const drop = REDACTED[table];
   if (!drop) return rows;
   return rows.map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => !drop.includes(k))));

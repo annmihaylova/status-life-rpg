@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { appKey, DEFAULT_SCREEN_LIMIT, formatMinutes, MAX_SESSION_MINUTES, readScreenLimit, sessionMinutes } from "./screen";
+import { appKey, DEFAULT_SCREEN_LIMIT, formatMinutes, MAX_SESSION_MINUTES, readScreenLimit, screenLinkUrl, sessionMinutes } from "./screen";
 
 describe("экранное время", () => {
   it("ключ приложения без регистра и лишних пробелов", () => {
@@ -25,5 +25,12 @@ describe("экранное время", () => {
     expect(formatMinutes(220, "ru")).toBe("3 ч 40 мин");
     expect(formatMinutes(45, "ru")).toBe("45 мин");
     expect(formatMinutes(120, "en")).toBe("2 h");
+  });
+
+  it("ссылка для автоматизации: своё название кодируется, без него — короче", () => {
+    expect(screenLinkUrl("https://s.app", "stl_k", "open")).toBe("https://s.app/api/app/open?k=stl_k");
+    expect(screenLinkUrl("https://s.app", "stl_k", "close", " Инста ")).toBe(
+      "https://s.app/api/app/close?k=stl_k&app=%D0%98%D0%BD%D1%81%D1%82%D0%B0",
+    );
   });
 });

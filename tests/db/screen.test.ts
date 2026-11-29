@@ -9,7 +9,9 @@ import { addDays, localDate } from "@/lib/game/dates";
 import { replay } from "@/lib/game/engine/replay";
 import { handleIngest } from "@/lib/server/devices";
 import { loadEngineInput } from "@/lib/server/game/load";
-import { generateToken, hashToken } from "@/lib/server/mcp/tokens";
+import { generateToken, hashToken, verifyToken } from "@/lib/server/mcp/tokens";
+import { activeScreenToken, createScreenLinkToken, handleAppLink } from "@/lib/server/screen-link";
+import { screenLinkUrl } from "@/lib/devices/screen";
 import { getDay, recordScreenTime } from "@/lib/server/mcp/tools";
 import { recordAppEvent, screenAppsForDay, screenMinutesByDay, setAppMinutes } from "@/lib/server/screen";
 
@@ -90,6 +92,49 @@ describe("экранное время", () => {
     await post({ type: "screen", app: "YouTube", minutes: 30, date: "2026-11-28" });
     const day = await screenAppsForDay(db, U, "2026-11-28");
     expect(day.map((a) => a.app).sort()).toEqual(["YouTube", "Соцсети"]);
+  });
+
+  it("ссылки: открыто/закрыто по GET, ключ только для экранного времени, новые ссылки отменяют старые", async () => {
+    const U = await user();
+    const token = await createScreenLinkToken(db, U, "Экранное время (ссылки)");
+    const get = (url: string) => {
+      const ev = new URL(url).pathname.split("/").pop()!;
+      return handleAppLink(db, new Request(url), ev);
+    };
+    const open = await get(screenLinkUrl("http://localhost", token, "open"));
+    expect(open.status).toBe(200);
+    expect((await open.json()).result).toMatchObject({ status: "opened", app: "Соцсети" });
+    const own = await (await get(screenLinkUrl("http://localhost", token, "open", "Instagram"))).json();
+    expect(own.result).toMatchObject({ status: "opened", app: "Instagram" });
+
+    // в Настройках ключ виден, а лимит не стирает его
+    const [n] = await sql`select channels from notification_settings where user_id = ${U}`;
+    expect(await activeScreenToken(db, U, n.channels)).toBe(token);
+    await sql`update notification_settings set channels = jsonb_set(channels, '{screen,limit_minutes}', '60') where user_id = ${U}`;
+    const [n2] = await sql`select channels from notification_settings where user_id = ${U}`;
+    expect(n2.channels.screen).toMatchObject({ limit_minutes: 60, link_token: token });
+
+    // для MCP и /api/ingest этот ключ не годится
+    expect(await verifyToken(db, token)).toBeNull();
+    const ingest = await handleIngest(
+      db,
+      new Request("http://localhost/api/ingest", {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify({ type: "app", app: "X", event: "open" }),
+      }),
+    );
+    expect(ingest.status).toBe(401);
+
+    // неверное событие и чужой/старый ключ
+    expect((await handleAppLink(db, new Request(`http://localhost/api/app/zzz?k=${token}`), "zzz")).status).toBe(404);
+    const fresh = await createScreenLinkToken(db, U, "Экранное время (ссылки)");
+    expect((await get(screenLinkUrl("http://localhost", token, "close"))).status).toBe(401);
+    const [n3] = await sql`select channels from notification_settings where user_id = ${U}`;
+    expect(n3.channels.screen).toMatchObject({ limit_minutes: 60, link_token: fresh });
+    expect(await activeScreenToken(db, U, { screen: { link_token: token } })).toBeNull();
+    const [cnt] = await sql`select count(*)::int as n from api_tokens where user_id = ${U} and revoked_at is null`;
+    expect(cnt.n).toBe(1);
   });
 
   it("MCP: record_screen_time и get_day с экранным временем", async () => {

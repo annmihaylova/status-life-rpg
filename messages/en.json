@@ -869,22 +869,32 @@
     "after": "To check, run the shortcut by hand: Status replies with what it accepted. Entries appear in the Journal with a watch icon, sleep in HP on Status.",
     "androidTitle": "Android",
     "android": "A web app cannot read Health Connect. Until the native app, you can send the same requests from an automation app (for example HTTP Shortcuts or Tasker): same address, header and body.",
-    "showStep": "Show Result (while testing): Status replies with what it accepted. Once everything works you can delete this step.",
-    "apps": {
-      "title": "Social media and other apps — opened / closed",
-      "body": "type: app\napp: [Name, e.g. Social]\nevent: open",
-      "steps": [
-        "Trigger App → choose the apps (Instagram, TikTok, YouTube…) → tick only Is Opened → Run Immediately.",
-        "In the body, app is any name: one shared name (\"Social\") or one per app if you want a breakdown (then one automation per app).",
-        "Make a second identical automation with Is Closed and event: close. Status counts the minutes between open and close.",
-        "Skip the Show Result step here: this automation runs often."
-      ]
-    }
+    "showStep": "Show Result (while testing): Status replies with what it accepted. Once everything works you can delete this step."
   },
   "screen": {
     "intro": "Your daily limit for tracked apps (social media, video, games). If yesterday was over it, you get the Doomscrolling status in the morning: minus 5% HP for every hour over the limit, at most 15%. XP for what you did does not change.",
     "noLimit": "No limit",
     "hours": "{h} h",
-    "how": "Time comes from an iPhone \"App is opened / closed\" automation (recipe under Watch and phone above) or from your evening report: say \"4 hours on Instagram\" and Claude records it."
+    "how": "Time comes from an iPhone automation with the links below or from your evening report: say \"4 hours on Instagram\" and Claude records it.",
+    "links": {
+      "title": "Automatic tracking on iPhone",
+      "intro": "Two ready-made links for Shortcuts. Nothing to set up in the request: Status counts the minutes between open and close. The links can only mark apps and give no access to your other data.",
+      "create": "Get links",
+      "label": "Screen time (links)",
+      "steps": [
+        "Shortcuts → Automation → + → App.",
+        "Choose → tick Instagram, TikTok and anything you doomscroll in → Done. Keep only Is Opened, pick Run Immediately → Next.",
+        "New Blank Automation → Add Action → Get Contents of URL. Tap URL, paste the Opened link → Done.",
+        "Repeat everything for Is Closed with the second link."
+      ],
+      "open": "Opened link",
+      "close": "Closed link",
+      "copy": "Copy",
+      "copied": "Copied",
+      "perAppTitle": "I want time per app",
+      "perApp": "By default everything is one line, Social. For a breakdown make a pair of automations per app: type its name here and the links above change.",
+      "appPlaceholder": "For example, Instagram",
+      "renew": "Make new links (the old ones stop working)"
+    }
   }
 }

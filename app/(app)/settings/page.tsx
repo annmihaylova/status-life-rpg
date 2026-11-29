@@ -6,7 +6,8 @@ import { withUser } from "@/lib/db";
 import { apiTokens, notificationSettings, profiles, pushSubscriptions, userSettings } from "@/lib/db/schema";
 import { readAgentRoutine } from "@/lib/agent/routine";
 import { requireUserId } from "@/lib/server/session";
-import { DevicesPanel, ScreenLimitPanel } from "./devices";
+import { DevicesPanel, ScreenLimitPanel, ScreenLinksPanel } from "./devices";
+import { activeScreenToken } from "@/lib/server/screen-link";
 import { readScreenLimit } from "@/lib/devices/screen";
 import { ReminderSettings } from "./reminders";
 import { AccountPanel, AiSettings, LocaleSwitch, TokenManager } from "./settings-client";
@@ -35,6 +36,7 @@ export default async function SettingsPage() {
       devices: devices.length,
       routine: readAgentRoutine(n?.channels),
       screenLimit: readScreenLimit(n?.channels),
+      screenToken: await activeScreenToken(tx, userId, n?.channels),
     };
   });
   const fmt = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
@@ -101,6 +103,7 @@ export default async function SettingsPage() {
 
       <Panel title={t("screenTitle")}>
         <ScreenLimitPanel limit={data.screenLimit} />
+        <ScreenLinksPanel origin={mcpUrl.replace(/\/api\/mcp$/, "")} token={data.screenToken} />
       </Panel>
 
       <Panel title={t("autoTitle")}>

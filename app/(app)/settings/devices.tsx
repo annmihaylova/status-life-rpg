@@ -3,12 +3,12 @@
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState, useTransition } from "react";
-import { setScreenLimit } from "@/app/actions/notifications";
+import { createScreenLinks, setScreenLimit } from "@/app/actions/notifications";
 import { createApiToken } from "@/app/actions/settings";
 import { Button, Chip } from "@/components/ui/primitives";
-import { SCREEN_LIMIT_OPTIONS } from "@/lib/devices/screen";
+import { SCREEN_LIMIT_OPTIONS, screenLinkUrl } from "@/lib/devices/screen";
 
-const RECIPES = ["sleep", "workout", "walking", "apps"] as const;
+const RECIPES = ["sleep", "workout", "walking"] as const;
 
 /**
  * Часы и телефон (фаза 3d): отдельный ключ для автоматизаций и пошаговые рецепты «Команд».
@@ -125,6 +125,81 @@ export function ScreenLimitPanel({ limit }: { limit: number | null }) {
         ))}
       </div>
       <p className="text-xs text-muted">{t("how")}</p>
+    </div>
+  );
+}
+
+/**
+ * Экранное время без настройки запросов: две готовые ссылки «Открыто» / «Закрыто»
+ * для автоматизации iPhone «Приложение». Ключ в ссылке умеет только это.
+ */
+export function ScreenLinksPanel({ origin, token: initial }: { origin: string; token: string | null }) {
+  const t = useTranslations("screen.links");
+  const router = useRouter();
+  const [token, setToken] = useState(initial);
+  const [app, setApp] = useState("");
+  const [copied, setCopied] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+
+  const copy = async (text: string, key: string) => {
+    await navigator.clipboard.writeText(text);
+    setCopied(key);
+    setTimeout(() => setCopied(null), 1500);
+  };
+  const create = () =>
+    start(async () => {
+      const r = await createScreenLinks(t("label"));
+      if (r.token) {
+        setToken(r.token);
+        router.refresh();
+      }
+    });
+  const code = "block min-w-0 flex-1 break-all rounded bg-black/40 px-2 py-1.5 font-mono text-xs";
+
+  return (
+    <div className="mt-4 space-y-3 border-t border-panel-border pt-4 text-sm">
+      <p className="font-medium">{t("title")}</p>
+      <p className="text-xs text-muted">{t("intro")}</p>
+      {!token ? (
+        <Button disabled={pending} onClick={create}>
+          {t("create")}
+        </Button>
+      ) : (
+        <>
+          <ol className="list-inside list-decimal space-y-1 text-xs text-muted">
+            {(t.raw("steps") as string[]).map((s, i) => (
+              <li key={i}>{s}</li>
+            ))}
+          </ol>
+          {(["open", "close"] as const).map((ev) => {
+            const url = screenLinkUrl(origin, token, ev, app);
+            return (
+              <div key={ev} className="space-y-1">
+                <p className="text-xs text-muted">{t(ev)}</p>
+                <div className="flex items-center gap-2">
+                  <code className={code}>{url}</code>
+                  <Button variant="outline" onClick={() => copy(url, ev)}>
+                    {copied === ev ? t("copied") : t("copy")}
+                  </Button>
+                </div>
+              </div>
+            );
+          })}
+          <details className="rounded-xl border border-panel-border p-3">
+            <summary className="cursor-pointer text-xs">{t("perAppTitle")}</summary>
+            <p className="mt-2 text-xs text-muted">{t("perApp")}</p>
+            <input
+              value={app}
+              onChange={(e) => setApp(e.target.value.slice(0, 60))}
+              placeholder={t("appPlaceholder")}
+              className="mt-2 w-full rounded-lg border border-panel-border bg-black/30 px-3 py-2 text-sm"
+            />
+          </details>
+          <button type="button" disabled={pending} onClick={create} className="text-xs text-muted underline">
+            {t("renew")}
+          </button>
+        </>
+      )}
     </div>
   );
 }

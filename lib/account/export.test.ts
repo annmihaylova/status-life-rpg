@@ -34,6 +34,8 @@ describe("экспорт данных", () => {
     expect(redact("push_subscriptions", [{ id: "p", endpoint: "https://x", keys: {}, created_at: "d" }])).toEqual([
       { id: "p", created_at: "d" },
     ]);
+    const ns = redact("notification_settings", [{ user_id: "u", channels: { push: true, screen: { limit_minutes: 60, link_token: "stl_x" } } }]);
+    expect(ns).toEqual([{ user_id: "u", channels: { push: true, screen: { limit_minutes: 60 } } }]);
   });
 
   it("журнал: записи по дате с навыками и долями", () => {

@@ -8,6 +8,7 @@ import { notificationSettings, profiles, pushSubscriptions } from "@/lib/db/sche
 import { isTimeZone, parseLocalTime } from "@/lib/notifications/schedule";
 import { getVapidKeys, reminderPayload, sendPushToUser } from "@/lib/server/push";
 import { recomputeUser } from "@/lib/server/game/recompute";
+import { createScreenLinkToken } from "@/lib/server/screen-link";
 import { requireUserId } from "@/lib/server/session";
 
 const subscriptionSchema = z.object({
@@ -87,7 +88,9 @@ export async function setScreenLimit(limit: number | null): Promise<{ error?: st
       .select({ channels: notificationSettings.channels })
       .from(notificationSettings)
       .where(eq(notificationSettings.userId, userId));
-    const channels = { ...((n?.channels as Record<string, unknown> | null) ?? { push: true, email: false }), screen: { limit_minutes: v.data } };
+    const old = (n?.channels as Record<string, unknown> | null) ?? { push: true, email: false };
+    const screen = { ...((old.screen as Record<string, unknown> | undefined) ?? {}), limit_minutes: v.data };
+    const channels = { ...old, screen };
     await tx
       .insert(notificationSettings)
       .values({ userId, channels })
@@ -97,4 +100,14 @@ export async function setScreenLimit(limit: number | null): Promise<{ error?: st
   revalidatePath("/settings");
   revalidatePath("/");
   return {};
+}
+
+/** Ключ для ссылок экранного времени (прежние ссылки перестают работать). */
+export async function createScreenLinks(label: string): Promise<{ token?: string; error?: string }> {
+  const userId = await requireUserId();
+  const l = z.string().trim().min(1).max(40).safeParse(label);
+  if (!l.success) return { error: "generic" };
+  const token = await createScreenLinkToken(adminDb(), userId, l.data);
+  revalidatePath("/settings");
+  return { token };
 }
