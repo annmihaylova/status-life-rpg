@@ -534,6 +534,24 @@ export const hpDays = pgTable(
   (t) => [primaryKey({ columns: [t.userId, t.date] }), ...ownRows("hp_days", t.userId)],
 ).enableRLS();
 
+/**
+ * Экранное время по приложениям и дням (lib/devices/screen.ts): минуты из автоматизаций
+ * «приложение открыто / закрыто» или числом из отчёта. open_since — незакрытая сессия.
+ */
+export const appUsage = pgTable(
+  "app_usage",
+  {
+    userId: userId(),
+    date: date("date").notNull(),
+    appKey: text("app_key").notNull(),
+    appName: text("app_name").notNull(),
+    minutes: real("minutes").notNull().default(0),
+    openSince: timestamp("open_since", { withTimezone: true }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.date, t.appKey] }), ...ownRows("app_usage", t.userId)],
+).enableRLS();
+
 // ───────────────────────── уведомления и доступ ─────────────────────────
 
 export const notificationSettings = pgTable(
@@ -657,4 +675,5 @@ export const USER_TABLES = {
   api_tokens: apiTokens,
   weekly_chronicles: weeklyChronicles,
   skill_measurements: skillMeasurements,
+  app_usage: appUsage,
 } as const;

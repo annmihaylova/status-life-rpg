@@ -11,6 +11,7 @@ import { localDate } from "@/lib/game/dates";
 import { parseIngestBody, planIngest } from "@/lib/devices/ingest";
 import { recomputeUser } from "@/lib/server/game/recompute";
 import { takeSlot, tooManyRequests } from "@/lib/server/rate-limit";
+import { recordAppEvent, setAppMinutes, type AppEventResult } from "@/lib/server/screen";
 import { logActivities } from "@/lib/server/mcp/tools";
 import { tokenFromHeaders, verifyToken } from "@/lib/server/mcp/tokens";
 
@@ -42,7 +43,18 @@ export async function handleIngest(db: Db, req: Request): Promise<Response> {
       skills: own.filter((s) => s.status !== "archived").map((s) => ({ id: s.id, name: s.name })),
     };
   });
-  const plan = planIngest(items, ctx);
+  const plan = planIngest(items, { ...ctx, now: new Date() });
+
+  // экранное время: события приложений и минуты числом
+  const appResults: AppEventResult[] = [];
+  for (const ev of plan.appEvents) appResults.push(await recordAppEvent(db, owner.userId, ctx.timeZone, ev));
+  let screenSaved = 0;
+  let screenNotReady = appResults.some((r) => r.status === "not_ready");
+  for (const t of plan.screenTotals) {
+    const r = await setAppMinutes(db, owner.userId, t);
+    if (r.ok) screenSaved += 1;
+    else screenNotReady = true;
+  }
 
   // сон: в самочувствие дня, как если бы человек ввёл его сам
   if (plan.sleep.length > 0) {
@@ -60,8 +72,9 @@ export async function handleIngest(db: Db, req: Request): Promise<Response> {
     plan.entries.length > 0
       ? await logActivities({ db, userId: owner.userId, tokenId: owner.tokenId, source: "device" }, plan.entries)
       : null;
-  // если записи подтвердились автоматически, пересчёт уже был; иначе пересчитываем ради сна
-  if (plan.sleep.length > 0 && logged?.status !== "confirmed") await recomputeUser(db, owner.userId);
+  // если записи подтвердились автоматически, пересчёт уже был; иначе пересчитываем ради сна и экранного времени
+  const screenChanged = screenSaved > 0 || appResults.some((r) => r.status === "closed");
+  if ((plan.sleep.length > 0 || screenChanged) && logged?.status !== "confirmed") await recomputeUser(db, owner.userId);
 
   const en = ctx.locale === "en";
   const created = (logged?.results ?? []).filter((r) => r.status === "created").length;
@@ -74,6 +87,17 @@ export async function handleIngest(db: Db, req: Request): Promise<Response> {
         : `сон ${s.hours} ч (${s.date}) НЕ сохранён: похоже, одна ночь посчитана дважды (часы + телефон). В «Найти образцы здоровья» добавь фильтр «Источник» — твои Apple Watch`,
     ),
     ...plan.entries.map((e) => `${e.description} ${e.focus_minutes} ${en ? "min" : "мин"} (${e.date})`),
+    ...appResults.map((r) =>
+      r.status === "opened"
+        ? `${r.app}: ${en ? "opened" : "открыт"}`
+        : r.status === "closed"
+          ? `${r.app} +${Math.round(r.added)} ${en ? "min" : "мин"}`
+          : r.status === "no_open"
+            ? `${r.app}: ${en ? "closed without open, skipped" : "закрыт без открытия, пропущено"}`
+            : "",
+    ).filter(Boolean),
+    ...plan.screenTotals.map((t) => `${t.app} ${t.minutes} ${en ? "min" : "мин"} (${t.date})`),
+    ...(screenNotReady ? [en ? "screen time is not enabled on the server yet" : "экранное время на сервере ещё не включено"] : []),
   ];
   const message =
     (en ? "Status: " : "Status: ") +
@@ -87,6 +111,7 @@ export async function handleIngest(db: Db, req: Request): Promise<Response> {
     message,
     sleep: plan.sleep,
     not_saved_sleep: plan.suspiciousSleep,
+    apps: appResults,
     entries: logged?.results ?? [],
     status: logged?.status ?? null,
     skipped: plan.skipped,

@@ -83,6 +83,8 @@ export interface DayWellbeing {
   sick: boolean;
   manualRest: boolean;
   llmRestDay: boolean | null;
+  /** минуты в отслеживаемых приложениях (соцсети и т. п.) за день */
+  screenMinutes?: number | null;
 }
 
 export interface EngineInput {
@@ -95,6 +97,8 @@ export interface EngineInput {
   wellbeing: Record<IsoDate, DayWellbeing>;
   /** кластеры, которые пользователь сам попросил сделать навыком */
   requestedClusters: string[];
+  /** свой лимит экранного времени в день (текущее значение применяется ко всей истории); null — без лимита */
+  screenLimitMinutes?: number | null;
 }
 
 export interface XpLedgerEvent {

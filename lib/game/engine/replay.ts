@@ -39,7 +39,7 @@ import {
   validateCalibration,
   type AttributeProgress,
 } from "../formulas";
-import { computeHp, isRestDay, secondWindBonus, type HpDayEntry } from "../hp";
+import { computeHp, isRestDay, screenOverMinutes, secondWindBonus, type HpDayEntry } from "../hp";
 import { chooseClass, isWeekStart, newTitles, sideClassOptions, topAttributes, type ProgressCounters } from "../progression";
 import type {
   AttributeState,
@@ -780,7 +780,8 @@ export function replay(input: EngineInput): EngineResult {
       manualRestMark: wb?.manualRest ?? false,
       llmSaysRestDay: wb?.llmRestDay ?? null,
     });
-    if (dayEntries.length > 0 || wb || date === input.today) {
+    const prevScreen = input.wellbeing[addDays(date, -1)]?.screenMinutes ?? 0;
+    if (dayEntries.length > 0 || wb || date === input.today || prevScreen > 0) {
       const hp = computeHp({
         enduranceValue: attrValue("endurance"),
         characterLevel: levelAfter,
@@ -788,6 +789,7 @@ export function replay(input: EngineInput): EngineResult {
         checkin: wb ? { sleepHours: wb.sleepHours, mood1to5: wb.mood1to5, sick: wb.sick } : null,
         yesterdayWasRestDay: yesterdayRest,
         secondWindActive: sw.active,
+        yesterdayScreenOverMinutes: screenOverMinutes(input.wellbeing[addDays(date, -1)]?.screenMinutes ?? 0, input.screenLimitMinutes ?? null),
       });
       hpDays[date] = { ...hp, date, restDay };
     }

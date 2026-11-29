@@ -1,0 +1,29 @@
+import { describe, expect, it } from "vitest";
+import { appKey, DEFAULT_SCREEN_LIMIT, formatMinutes, MAX_SESSION_MINUTES, readScreenLimit, sessionMinutes } from "./screen";
+
+describe("экранное время", () => {
+  it("ключ приложения без регистра и лишних пробелов", () => {
+    expect(appKey("  Instagram ")).toBe("instagram");
+    expect(appKey("ТикТок  Ёлка")).toBe("тикток елка");
+  });
+
+  it("сессия: минуты между открытием и закрытием, с потолком", () => {
+    const t = new Date("2026-11-28T18:00:00Z");
+    expect(sessionMinutes(t, new Date("2026-11-28T18:25:30Z"))).toBe(25.5);
+    expect(sessionMinutes(t, new Date("2026-11-28T17:59:00Z"))).toBe(0);
+    expect(sessionMinutes(t, new Date("2026-11-29T18:00:00Z"))).toBe(MAX_SESSION_MINUTES);
+  });
+
+  it("лимит из настроек: по умолчанию 2 часа, null — без лимита, мусор — по умолчанию", () => {
+    expect(readScreenLimit({ push: true })).toBe(DEFAULT_SCREEN_LIMIT);
+    expect(readScreenLimit({ screen: { limit_minutes: 90 } })).toBe(90);
+    expect(readScreenLimit({ screen: { limit_minutes: null } })).toBeNull();
+    expect(readScreenLimit({ screen: { limit_minutes: "много" } })).toBe(DEFAULT_SCREEN_LIMIT);
+  });
+
+  it("по-человечески", () => {
+    expect(formatMinutes(220, "ru")).toBe("3 ч 40 мин");
+    expect(formatMinutes(45, "ru")).toBe("45 мин");
+    expect(formatMinutes(120, "en")).toBe("2 h");
+  });
+});

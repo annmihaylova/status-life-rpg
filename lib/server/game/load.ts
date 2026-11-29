@@ -3,6 +3,7 @@
  * Никакой игровой логики: только чтение строк и перевод в типы движка.
  */
 import { and, asc, eq, inArray } from "drizzle-orm";
+import { screenLimitOf, screenMinutesByDay } from "@/lib/server/screen";
 import { z } from "zod";
 import { GENERAL_KEYS, isPartKey, type PartKey } from "@/lib/game/attributes";
 import { DEFAULT_EXPERIMENTS, type Experiments } from "@/lib/game/config";
@@ -172,6 +173,15 @@ export async function loadEngineInput(db: DbOrTx, userId: string, now: Date): Pr
     };
   }
 
+  // экранное время: в самочувствие дня (HP «Залипание» на следующий день)
+  const screen = await screenMinutesByDay(db, userId);
+  for (const [date, minutes] of Object.entries(screen)) {
+    wellbeing[date] = wellbeing[date]
+      ? { ...wellbeing[date], screenMinutes: minutes }
+      : { sleepHours: null, mood1to5: null, sick: false, manualRest: false, llmRestDay: null, screenMinutes: minutes };
+  }
+  const screenLimitMinutes = await screenLimitOf(db, userId);
+
   const requested = await db
     .select({ cluster: skillCandidates.clusterKey })
     .from(skillCandidates)
@@ -189,6 +199,7 @@ export async function loadEngineInput(db: DbOrTx, userId: string, now: Date): Pr
       decisions,
       wellbeing,
       requestedClusters: requested.map((r) => r.cluster),
+      screenLimitMinutes,
     },
   };
 }

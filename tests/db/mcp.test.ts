@@ -127,7 +127,7 @@ describe("MCP: доступ", () => {
     expect(r.body.result.instructions).toContain("ФОКУСНОЕ время");
   });
 
-  it("инструменты SPEC 7.3, письмо недели, замеры и ежедневный разбор отчётов", async () => {
+  it("инструменты SPEC 7.3, письмо недели, замеры, ежедневный разбор отчётов и экранное время", async () => {
     const r = await rpc(tokenA, "tools/list");
     const names = r.body.result.tools.map((t: { name: string }) => t.name).sort();
     expect(names).toEqual(
@@ -146,6 +146,7 @@ describe("MCP: доступ", () => {
         "save_daily_routine",
         "get_pending_reports",
         "complete_report",
+        "record_screen_time",
       ].sort(),
     );
   });

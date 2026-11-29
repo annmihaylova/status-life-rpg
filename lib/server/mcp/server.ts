@@ -33,8 +33,10 @@ import {
   recordMeasurementTool,
   requestSkill,
   requestSkillSchema,
+  recordScreenTime,
   routineSchema,
   saveDailyRoutine,
+  screenTimeSchema,
   saveWeekLetter,
   updateActivity,
   updateSchema,
@@ -180,6 +182,17 @@ export function buildMcpServer(ctx: McpContext): McpServer {
       inputSchema: letterSchema.shape,
     },
     async (args) => json(await saveWeekLetter(ctx, args)),
+  );
+
+  server.registerTool(
+    "record_screen_time",
+    {
+      title: "Экранное время",
+      description:
+        "Минуты в развлекательном приложении за день (Instagram, TikTok, YouTube…), если пользователь назвал их сам, например в отчёте «4 часа сидела в инсте». Заменяет посчитанное за этот день по этому приложению. Сверх своего лимита пользователь утром получит статус «Залипание» (немного меньше HP), опыт за дела не меняется. Не записывай как активность (log_activities).",
+      inputSchema: screenTimeSchema.shape,
+    },
+    async (args) => json(await recordScreenTime(ctx, args)),
   );
 
   server.registerTool(

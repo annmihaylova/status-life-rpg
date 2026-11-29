@@ -30,6 +30,7 @@ export const USER_TABLES = {
   push_subscriptions: "user_id",
   api_tokens: "user_id",
   weekly_chronicles: "user_id",
+  app_usage: "user_id",
 } as const;
 export type UserTable = keyof typeof USER_TABLES;
 

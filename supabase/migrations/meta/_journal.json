@@ -92,6 +92,13 @@
       "when": 1795838346063,
       "tag": "20261128035906_drop_mcp_rate",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1795916108116,
+      "tag": "20261129013508_app_usage",
+      "breakpoints": true
     }
   ]
 }

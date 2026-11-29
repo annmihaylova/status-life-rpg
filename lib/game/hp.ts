@@ -4,7 +4,7 @@
  */
 import { GAME_CONFIG as C, type Experiments, type RestDayVariant } from "./config";
 
-export type StatusEffect = "lack_of_sleep" | "overload" | "unwell" | "recovery" | "second_wind";
+export type StatusEffect = "lack_of_sleep" | "overload" | "unwell" | "recovery" | "second_wind" | "doomscroll";
 
 export interface HpDayEntry {
   focusMinutes: number;
@@ -29,6 +29,8 @@ export interface HpInput {
   yesterdayWasRestDay: boolean;
   /** сегодня действует «Второе дыхание» */
   secondWindActive: boolean;
+  /** на сколько минут вчера превышен свой лимит экранного времени (0 — не превышен) */
+  yesterdayScreenOverMinutes?: number;
 }
 
 export interface HpResult {
@@ -48,6 +50,11 @@ export function hpMax(enduranceValue: number, characterLevel: number, sick = fal
     h.perLevel * (characterLevel - 1);
   const withSick = sick ? raw * (1 - h.sickMaxPenalty) : raw;
   return Math.max(1, Math.round(withSick));
+}
+
+/** На сколько минут превышен свой лимит экранного времени; без лимита — 0. */
+export function screenOverMinutes(total: number, limit: number | null): number {
+  return limit == null ? 0 : Math.max(0, Math.round(total - limit));
 }
 
 /** Доля утреннего HP по сну. null — данных нет. */
@@ -79,6 +86,8 @@ export function computeHp(input: HpInput): HpResult {
   const overload = totalFocus > h.overloadMinutes;
   // нагрузка считается пропорционально минутам: −4% за каждые 60 минут
   let fraction = morning / max;
+  const screenOver = input.yesterdayScreenOverMinutes ?? 0;
+  if (screenOver > 0) fraction -= Math.min(h.screenMaxLoss, (screenOver / 60) * h.screenLossPer60MinOver);
   fraction -= (heavyMinutes / 60) * h.heavyLossPer60Min;
   if (overload) fraction -= h.overloadLoss;
 
@@ -97,6 +106,7 @@ export function computeHp(input: HpInput): HpResult {
   if (sick) effects.push("unwell");
   if (input.yesterdayWasRestDay) effects.push("recovery");
   if (input.secondWindActive) effects.push("second_wind");
+  if (screenOver > 0) effects.push("doomscroll");
 
   const current = Math.round(max * fraction);
   return { max, morning, current, effects, suggestRest: current < max * h.lowThreshold };

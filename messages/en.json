@@ -79,7 +79,8 @@
       "overload": "Overload",
       "unwell": "Unwell",
       "recovery": "Recovery",
-      "second_wind": "Second wind"
+      "second_wind": "Second wind",
+      "doomscroll": "Doomscrolling"
     },
     "short": {
       "body": "Body",
@@ -329,7 +330,10 @@
     "dailyReport": "Daily report",
     "settings": "Settings",
     "classLabel": "Class: {name}",
-    "chronicle": "Chronicle"
+    "chronicle": "Chronicle",
+    "screenToday": "Screen time today: {total} of {limit}",
+    "screenTodayNoLimit": "Screen time today: {total}",
+    "screenOver": "Over the limit: Doomscrolling tomorrow morning."
   },
   "skills": {
     "title": "Skills",
@@ -608,7 +612,8 @@
       "off": "Not set up. Tell Claude (or ChatGPT) with the Status connector: \"set up Status\". The AI will ask when you record your report and create a daily task: every evening it processes the report and puts drafts in the Journal.",
       "allow": "So the task doesn't wait for you, allow the Status tools without confirmation (Always allow) in the Status connector settings in Claude.",
       "step": "Say \"set up Status\": the AI asks when you record your report and creates the daily review task."
-    }
+    },
+    "screenTitle": "Screen time"
   },
   "oauth": {
     "title": "[System] Access request",
@@ -719,7 +724,8 @@
       "lessThanPrev": "That is {hours} h less than the week before. Load varies, and that is fine.",
       "steady": "About the same as the week before: a steady pace.",
       "closing": "[System] The week's data is saved in the Chronicle."
-    }
+    },
+    "screen": "Screen time: {total}, days over the limit: {over}"
   },
   "timer": {
     "title": "Timer",
@@ -863,6 +869,22 @@
     "after": "To check, run the shortcut by hand: Status replies with what it accepted. Entries appear in the Journal with a watch icon, sleep in HP on Status.",
     "androidTitle": "Android",
     "android": "A web app cannot read Health Connect. Until the native app, you can send the same requests from an automation app (for example HTTP Shortcuts or Tasker): same address, header and body.",
-    "showStep": "Show Result (while testing): Status replies with what it accepted. Once everything works you can delete this step."
+    "showStep": "Show Result (while testing): Status replies with what it accepted. Once everything works you can delete this step.",
+    "apps": {
+      "title": "Social media and other apps — opened / closed",
+      "body": "type: app\napp: [Name, e.g. Social]\nevent: open",
+      "steps": [
+        "Trigger App → choose the apps (Instagram, TikTok, YouTube…) → tick only Is Opened → Run Immediately.",
+        "In the body, app is any name: one shared name (\"Social\") or one per app if you want a breakdown (then one automation per app).",
+        "Make a second identical automation with Is Closed and event: close. Status counts the minutes between open and close.",
+        "Skip the Show Result step here: this automation runs often."
+      ]
+    }
+  },
+  "screen": {
+    "intro": "Your daily limit for tracked apps (social media, video, games). If yesterday was over it, you get the Doomscrolling status in the morning: minus 5% HP for every hour over the limit, at most 15%. XP for what you did does not change.",
+    "noLimit": "No limit",
+    "hours": "{h} h",
+    "how": "Time comes from an iPhone \"App is opened / closed\" automation (recipe under Watch and phone above) or from your evening report: say \"4 hours on Instagram\" and Claude records it."
   }
 }

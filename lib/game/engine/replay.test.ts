@@ -368,3 +368,24 @@ describe("replay: уровни, специализации, HP и баффы", (
     expect(r.hpDays[back].effects).toContain("second_wind");
   });
 });
+
+describe("replay: экранное время", () => {
+  const wb = (screenMinutes: number) => ({ sleepHours: 8, mood1to5: null, sick: false, manualRest: false, llmRestDay: null, screenMinutes });
+
+  it("вчера сверх лимита → сегодня «Залипание» и меньше HP, опыт тот же", () => {
+    const D1 = addDays(D0, 1);
+    const entries = [entry(D1, 60)];
+    const calm = run({ today: D1, entries, wellbeing: { [D0]: wb(60), [D1]: wb(0) }, screenLimitMinutes: 120 });
+    const scroll = run({ today: D1, entries, wellbeing: { [D0]: wb(240), [D1]: wb(0) }, screenLimitMinutes: 120 });
+    expect(scroll.hpDays[D1].effects).toContain("doomscroll");
+    expect(calm.hpDays[D1].effects).not.toContain("doomscroll");
+    expect(scroll.hpDays[D1].current).toBeLessThan(calm.hpDays[D1].current);
+    expect(scroll.character.totalXp).toBe(calm.character.totalXp);
+  });
+
+  it("без лимита экранное время на HP не влияет", () => {
+    const D1 = addDays(D0, 1);
+    const r = run({ today: D1, wellbeing: { [D0]: wb(600), [D1]: wb(0) }, screenLimitMinutes: null });
+    expect(r.hpDays[D1].effects).not.toContain("doomscroll");
+  });
+});

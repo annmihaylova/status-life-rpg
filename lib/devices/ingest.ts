@@ -51,7 +51,27 @@ const activityItem = z.object({
   ref: z.string().trim().max(60).optional(),
 });
 
-export const ingestItem = z.discriminatedUnion("type", [sleepItem, workoutItem, walkingItem, activityItem]);
+/** Автоматизация «Приложение открыто / закрыто» (экранное время в соцсетях и т. п.). */
+const appItem = z.object({
+  type: z.literal("app"),
+  app: z.string().trim().min(1).max(60),
+  event: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .transform((s) => (/^(open|opened|открыт|открыто|открыла)/.test(s) ? "open" : /^(close|closed|закрыт|закрыто|закрыла)/.test(s) ? "close" : s))
+    .pipe(z.enum(["open", "close"])),
+  at: z.string().max(60).optional(),
+});
+/** Минуты в приложении за день числом (если их знает другое приложение или человек). */
+const screenItem = z.object({
+  type: z.literal("screen"),
+  date: day,
+  app: z.string().trim().min(1).max(60),
+  minutes: num,
+});
+
+export const ingestItem = z.discriminatedUnion("type", [sleepItem, workoutItem, walkingItem, activityItem, appItem, screenItem]);
 export type IngestItem = z.infer<typeof ingestItem>;
 
 /** Тело запроса: один объект, массив или `{ items: [...] }`. */
@@ -156,6 +176,10 @@ export interface IngestPlan {
   sleep: { date: IsoDate; hours: number }[];
   /** сон длиннее MAX_SLEEP_HOURS: почти всегда двойной счёт (часы + телефон), не сохраняем */
   suspiciousSleep: { date: IsoDate; hours: number }[];
+  /** открытие и закрытие приложений: сервер склеит в минуты */
+  appEvents: { app: string; event: "open" | "close"; at: Date }[];
+  /** минуты в приложении за день числом */
+  screenTotals: { date: IsoDate; app: string; minutes: number }[];
   skipped: number;
 }
 
@@ -176,9 +200,9 @@ function minutesOf(i: { minutes?: number; seconds?: number }): number | null {
 
 export function planIngest(
   items: IngestItem[],
-  ctx: { today: IsoDate; locale: "ru" | "en"; skills: UserSkillRef[]; timeZone?: string },
+  ctx: { today: IsoDate; locale: "ru" | "en"; skills: UserSkillRef[]; timeZone?: string; now?: Date },
 ): IngestPlan {
-  const plan: IngestPlan = { entries: [], sleep: [], suspiciousSleep: [], skipped: 0 };
+  const plan: IngestPlan = { entries: [], sleep: [], suspiciousSleep: [], appEvents: [], screenTotals: [], skipped: 0 };
   const en = ctx.locale === "en";
   const alloc = (name: string) => {
     const id = matchSkill(name, ctx.skills);
@@ -186,12 +210,25 @@ export function planIngest(
   };
 
   for (const it of items) {
+    if (it.type === "app") {
+      const at = parseInstant(it.at) ?? ctx.now ?? new Date();
+      plan.appEvents.push({ app: it.app, event: it.event, at });
+      continue;
+    }
     const date = it.date ?? ctx.today;
     if (date > ctx.today) {
       plan.skipped += 1;
       continue;
     }
     switch (it.type) {
+      case "screen": {
+        if (!(it.minutes >= 0 && it.minutes <= 24 * 60)) {
+          plan.skipped += 1;
+          break;
+        }
+        plan.screenTotals.push({ date, app: it.app, minutes: Math.round(it.minutes) });
+        break;
+      }
       case "sleep": {
         // единицы из «Команд» бывают неочевидны: больше 60 «часов» — это минуты, больше 960 «минут» — секунды
         let h = it.hours ?? (it.minutes !== undefined ? it.minutes / 60 : it.seconds !== undefined ? it.seconds / 3600 : null);

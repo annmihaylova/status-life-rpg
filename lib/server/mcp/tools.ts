@@ -34,6 +34,8 @@ import { loadEngineInput } from "@/lib/server/game/load";
 import { addMeasurement, latestMeasurements } from "@/lib/server/game/measurements";
 import { recomputeUser } from "@/lib/server/game/recompute";
 import { confirmDrafts } from "@/lib/server/game/drafts";
+import { screenAppsForDay, screenLimitOf, setAppMinutes } from "@/lib/server/screen";
+import { screenOverMinutes } from "@/lib/game/hp";
 import { addMinutesToTime, clientOf, normalizeTime, readAgentRoutine, ROUTINE_DELAY_MINUTES, routinePrompt } from "@/lib/agent/routine";
 
 export type McpSource = "mcp_claude" | "mcp_chatgpt" | "mcp_other";
@@ -96,6 +98,36 @@ export async function getStatus(ctx: McpContext) {
     class: r.characterClass ? className(r.characterClass.key, locale) : null,
     titles: r.titles.map((t) => titleName(t.key, locale)),
     ...(await setupHint(ctx)),
+  };
+}
+
+// ───────── экранное время ─────────
+
+export const screenTimeSchema = z.object({
+  date: z.string().optional().describe("YYYY-MM-DD, по умолчанию сегодня"),
+  app: z.string().min(1).max(60).describe("приложение: Instagram, TikTok, YouTube…"),
+  minutes: z.number().int().min(0).max(1440).describe("минуты в приложении за этот день"),
+});
+
+export async function recordScreenTime(ctx: McpContext, v: z.infer<typeof screenTimeSchema>) {
+  const { tz } = await profileOf(ctx);
+  const date = v.date && isIsoDate(v.date) ? v.date : localDate(new Date(), tz);
+  const r = await setAppMinutes(ctx.db, ctx.userId, { date, app: v.app, minutes: v.minutes });
+  if (!r.ok) return { ok: false, error: r.error };
+  await recomputeUser(ctx.db, ctx.userId);
+  const apps = await withUserTx(ctx.db, ctx.userId, (tx) => screenAppsForDay(tx, ctx.userId, date));
+  const total = apps.reduce((s, a) => s + a.minutes, 0);
+  const limit = await withUserTx(ctx.db, ctx.userId, (tx) => screenLimitOf(tx, ctx.userId));
+  const over = screenOverMinutes(total, limit);
+  return {
+    ok: true,
+    date,
+    total_minutes: total,
+    limit_minutes: limit,
+    over_limit_minutes: over,
+    note: over
+      ? "Сверх лимита: завтра утром будет статус «Залипание» (немного меньше HP). Опыт за дела не меняется."
+      : "В пределах лимита.",
   };
 }
 
@@ -381,8 +413,10 @@ export async function getDay(ctx: McpContext, date?: string) {
           .leftJoin(skills, eq(skills.id, entrySkillAllocations.skillId))
           .where(inArray(entrySkillAllocations.entryId, rows.map((r) => r.id)))
       : [];
+    const screen = await screenAppsForDay(tx, ctx.userId, day);
     return {
       date: day,
+      screen_time: screen.map((s) => ({ app: safe(s.app, 60), minutes: s.minutes })),
       entries: rows.map((r) => ({
         id: r.id,
         description: safe(r.description),

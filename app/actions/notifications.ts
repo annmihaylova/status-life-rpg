@@ -7,6 +7,7 @@ import { adminDb, withUser } from "@/lib/db";
 import { notificationSettings, profiles, pushSubscriptions } from "@/lib/db/schema";
 import { isTimeZone, parseLocalTime } from "@/lib/notifications/schedule";
 import { getVapidKeys, reminderPayload, sendPushToUser } from "@/lib/server/push";
+import { recomputeUser } from "@/lib/server/game/recompute";
 import { requireUserId } from "@/lib/server/session";
 
 const subscriptionSchema = z.object({
@@ -72,4 +73,28 @@ export async function sendTestPush(locale: string): Promise<{ sent: number; erro
   const userId = await requireUserId();
   const res = await sendPushToUser(adminDb(), userId, { ...reminderPayload(locale), tag: "test" });
   return res.sent > 0 ? { sent: res.sent } : { sent: 0, error: "push_failed" };
+}
+
+const screenLimitSchema = z.number().int().min(15).max(24 * 60).nullable();
+
+/** Свой лимит экранного времени в отслеживаемых приложениях; null — без лимита. */
+export async function setScreenLimit(limit: number | null): Promise<{ error?: string }> {
+  const userId = await requireUserId();
+  const v = screenLimitSchema.safeParse(limit);
+  if (!v.success) return { error: "generic" };
+  await withUser(userId, async (tx) => {
+    const [n] = await tx
+      .select({ channels: notificationSettings.channels })
+      .from(notificationSettings)
+      .where(eq(notificationSettings.userId, userId));
+    const channels = { ...((n?.channels as Record<string, unknown> | null) ?? { push: true, email: false }), screen: { limit_minutes: v.data } };
+    await tx
+      .insert(notificationSettings)
+      .values({ userId, channels })
+      .onConflictDoUpdate({ target: notificationSettings.userId, set: { channels } });
+  });
+  await recomputeUser(adminDb(), userId);
+  revalidatePath("/settings");
+  revalidatePath("/");
+  return {};
 }

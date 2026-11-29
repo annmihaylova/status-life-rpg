@@ -38,6 +38,7 @@ const OWNER_COL: Record<string, string> = {
   api_tokens: "user_id",
   weekly_chronicles: "user_id",
   skill_measurements: "user_id",
+  app_usage: "user_id",
 };
 const READ_ONLY = new Set(["xp_events", "user_titles", "api_tokens"]);
 const REFERENCE = new Set(["attributes", "titles"]);
@@ -113,6 +114,7 @@ async function seedUser(u: string) {
   await sql`insert into push_subscriptions (user_id, endpoint, keys) values (${u}, ${`https://push.test/${u}`}, '{}')`;
   await sql`insert into api_tokens (user_id, token_hash, label) values (${u}, ${`hash-${u}`}, 'test')`;
   await sql`insert into weekly_chronicles (user_id, week_start, stats) values (${u}, current_date, '{}')`;
+  await sql`insert into app_usage (user_id, date, app_key, app_name, minutes) values (${u}, current_date, 'instagram', 'Instagram', 30)`;
 }
 
 beforeAll(async () => {

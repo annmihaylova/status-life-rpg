@@ -8,6 +8,7 @@ import { titleName } from "@/lib/game/progression";
 import { getChronicle } from "@/lib/server/game/chronicle";
 import { requireUserId } from "@/lib/server/session";
 import { attrColor, formatHours } from "@/lib/ui/game";
+import { formatMinutes } from "@/lib/devices/screen";
 import { PeriodTabs } from "./period-tabs";
 
 const HEAT = ["bg-panel-border/40", "bg-accent/25", "bg-accent/45", "bg-accent/70", "bg-accent"] as const;
@@ -35,10 +36,15 @@ export default async function ChroniclePage() {
 
   // ───────── итоги периода ─────────
   const summary = (s: PeriodSummary): ReactNode => {
-    if (s.entries === 0) return <p className="text-sm text-muted">{t("nothing")}</p>;
+    const screenLine =
+      s.screenMinutes > 0 ? (
+        <p className="text-xs text-muted">{t("screen", { total: formatMinutes(s.screenMinutes, loc), over: s.screenOverDays })}</p>
+      ) : null;
+    if (s.entries === 0) return <div className="space-y-2"><p className="text-sm text-muted">{t("nothing")}</p>{screenLine}</div>;
     const maxDomain = s.domains[0]?.minutes ?? 1;
     return (
       <div className="space-y-4">
+        {screenLine}
         <dl className="grid grid-cols-3 gap-2 text-center">
           {[
             [t("focusHours"), t("hours", { hours: h(s.minutes) })],

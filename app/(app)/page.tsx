@@ -23,6 +23,9 @@ import {
 import { parseAvatar } from "@/lib/game/avatar";
 import { className, titleName } from "@/lib/game/progression";
 import { getGameView } from "@/lib/server/game/queries";
+import { withUser } from "@/lib/db";
+import { formatMinutes } from "@/lib/devices/screen";
+import { screenAppsForDay, screenLimitOf } from "@/lib/server/screen";
 import { requireUserId } from "@/lib/server/session";
 import { attrColor, tagLabel } from "@/lib/ui/game";
 
@@ -36,6 +39,11 @@ export default async function StatusPage() {
   ]);
   const r = view.result;
   const lp = characterLevelFromXp(r.character.totalXp);
+  const screen = await withUser(userId, async (tx) => ({
+    apps: await screenAppsForDay(tx, userId, view.today),
+    limit: await screenLimitOf(tx, userId),
+  }));
+  const screenTotal = screen.apps.reduce((s, a) => s + a.minutes, 0);
   const unfolded = new Set(
     GENERAL_KEYS.filter((g) => r.attributes[g]?.state === "unfolded"),
   ) as Set<GeneralKey>;
@@ -123,6 +131,17 @@ export default async function StatusPage() {
               ))}
             </p>
             {hp.suggestRest && <p className="text-xs text-hp">{t("restAdvice")}</p>}
+            {screenTotal > 0 && (
+              <p className={`text-xs ${screen.limit != null && screenTotal > screen.limit ? "text-hp" : "text-muted"}`}>
+                {screen.limit != null
+                  ? t("screenToday", { total: formatMinutes(screenTotal, loc), limit: formatMinutes(screen.limit, loc) })
+                  : t("screenTodayNoLimit", { total: formatMinutes(screenTotal, loc) })}{" "}
+                <span className="text-muted">
+                  ({screen.apps.map((a) => `${a.app} ${formatMinutes(a.minutes, loc)}`).join(", ")})
+                </span>
+                {screen.limit != null && screenTotal > screen.limit && <> {t("screenOver")}</>}
+              </p>
+            )}
             <WellbeingWidget
               date={view.today}
               sleepHours={wellbeing?.sleepHours ?? null}

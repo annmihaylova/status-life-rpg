@@ -3,10 +3,12 @@
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState, useTransition } from "react";
+import { setScreenLimit } from "@/app/actions/notifications";
 import { createApiToken } from "@/app/actions/settings";
-import { Button } from "@/components/ui/primitives";
+import { Button, Chip } from "@/components/ui/primitives";
+import { SCREEN_LIMIT_OPTIONS } from "@/lib/devices/screen";
 
-const RECIPES = ["sleep", "workout", "walking"] as const;
+const RECIPES = ["sleep", "workout", "walking", "apps"] as const;
 
 /**
  * Часы и телефон (фаза 3d): отдельный ключ для автоматизаций и пошаговые рецепты «Команд».
@@ -98,6 +100,31 @@ export function DevicesPanel({ ingestUrl }: { ingestUrl: string }) {
         <summary className="cursor-pointer">{t("androidTitle")}</summary>
         <p className="mt-2 text-xs text-muted">{t("android")}</p>
       </details>
+    </div>
+  );
+}
+
+/** Свой лимит экранного времени: сверх него утром статус «Залипание» (немного меньше HP). */
+export function ScreenLimitPanel({ limit }: { limit: number | null }) {
+  const t = useTranslations("screen");
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  return (
+    <div className="space-y-3 text-sm">
+      <p className="text-muted">{t("intro")}</p>
+      <div className="flex flex-wrap gap-2">
+        {SCREEN_LIMIT_OPTIONS.map((v) => (
+          <Chip
+            key={String(v)}
+            selected={limit === v}
+            disabled={pending}
+            onClick={() => start(async () => (await setScreenLimit(v), router.refresh()))}
+          >
+            {v === null ? t("noLimit") : t("hours", { h: v / 60 })}
+          </Chip>
+        ))}
+      </div>
+      <p className="text-xs text-muted">{t("how")}</p>
     </div>
   );
 }

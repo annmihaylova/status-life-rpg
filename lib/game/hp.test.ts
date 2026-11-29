@@ -125,3 +125,21 @@ describe("эксперименты (PLAN 2б)", () => {
     });
   });
 });
+
+describe("Залипание: экранное время сверх своего лимита", () => {
+  it("превышение — минуты сверх лимита; без лимита — 0", async () => {
+    const { screenOverMinutes } = await import("./hp");
+    expect(screenOverMinutes(240, 120)).toBe(120);
+    expect(screenOverMinutes(90, 120)).toBe(0);
+    expect(screenOverMinutes(500, null)).toBe(0);
+  });
+
+  it("минус 5% HP за час сверх лимита, не больше 15%; опыт не затрагивается (только HP)", () => {
+    const ok = { ...base, checkin: { sleepHours: 8, sick: false } };
+    expect(computeHp({ ...ok, yesterdayScreenOverMinutes: 0 }).current).toBe(100);
+    const twoHours = computeHp({ ...ok, yesterdayScreenOverMinutes: 120 });
+    expect(twoHours.current).toBe(90);
+    expect(twoHours.effects).toContain("doomscroll");
+    expect(computeHp({ ...ok, yesterdayScreenOverMinutes: 600 }).current).toBe(85);
+  });
+});

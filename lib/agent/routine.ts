@@ -65,7 +65,7 @@ export function routinePrompt(locale: "ru" | "en"): string {
         "1. Call get_pending_reports. If there are no reports, also check today's events in connected calendar or other services, if any; if there is nothing at all, finish without logging.",
         "2. Call list_skills and get_day for each report date so you reuse existing skills and don't duplicate entries.",
         "3. Split each report into activities: honest focused minutes (not the whole time span), the matching skill_id or a short general activity_cluster, intensity (0.5 background … 1.6 at the limit), novelty (0.9 routine … 1.2 a lot of new), confidence below 0.5 if time is a guess. client_ref: report-<report_id>-<n>, report_id: the report id.",
-        "4. Call log_activities (they stay drafts), then complete_report for every processed report.",
+        "4. Call log_activities (they stay drafts), then complete_report for every processed report. If a report names time spent in apps like Instagram or TikTok, call record_screen_time for it instead of logging it as an activity.",
         "5. Reply with a short summary: what was logged and anything to double-check. The user confirms drafts in Status → Journal.",
       ].join("\n")
     : [
@@ -73,7 +73,7 @@ export function routinePrompt(locale: "ru" | "en"): string {
         "1. Вызови get_pending_reports. Если отчётов нет — посмотри сегодняшние события в подключённом календаре и других сервисах, если они есть; если нет ничего — закончи, ничего не записывая.",
         "2. Вызови list_skills и get_day на дату каждого отчёта, чтобы использовать существующие навыки и не задвоить записи.",
         "3. Разложи каждый отчёт на занятия: честное фокусное время (не весь промежуток), подходящий skill_id или короткий обобщённый activity_cluster, intensity (0.5 фоном … 1.6 на пределе), novelty (0.9 рутина … 1.2 много нового), confidence ниже 0.5, если время прикинуто. client_ref: report-<report_id>-<n>, report_id: id отчёта.",
-        "4. Вызови log_activities (записи останутся черновиками), затем complete_report для каждого разобранного отчёта.",
+        "4. Вызови log_activities (записи останутся черновиками), затем complete_report для каждого разобранного отчёта. Если в отчёте названо время в приложениях вроде Instagram или TikTok, вызови record_screen_time, а не записывай это как занятие.",
         "5. Ответь коротко: что записано и что стоит проверить. Пользователь подтвердит черновики в Status → Журнал.",
       ].join("\n");
 }

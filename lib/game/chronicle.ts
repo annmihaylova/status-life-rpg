@@ -6,6 +6,7 @@
  * Пустые дни в heatmap нейтральные: пропуски не наказываются и не подсвечиваются.
  */
 import { GENERAL_KEYS, partsOf, type AttributeKey } from "./attributes";
+import { screenOverMinutes } from "./hp";
 import { addDays, diffDays, maxDate, type IsoDate } from "./dates";
 import { replay } from "./engine/replay";
 import type { EngineInput, EngineResult } from "./engine/types";
@@ -52,6 +53,9 @@ export interface PeriodSummary {
   skillLevelUps: number;
   attributePoints: { attribute: AttributeKey; to: number }[];
   titles: string[];
+  /** минуты в отслеживаемых приложениях за период и дни сверх своего лимита */
+  screenMinutes: number;
+  screenOverDays: number;
 }
 
 /** Итоги за период [from, to] включительно. */
@@ -95,7 +99,16 @@ export function periodSummary(input: EngineInput, result: EngineResult, from: Is
     .map((s) => s.id);
 
   const sortDesc = <K>(m: Map<K, number>) => [...m.entries()].sort((a, b) => b[1] - a[1]);
+  let screenMinutes = 0;
+  let screenOverDays = 0;
+  for (const [date, w] of Object.entries(input.wellbeing)) {
+    if (date < from || date > to || !w.screenMinutes) continue;
+    screenMinutes += w.screenMinutes;
+    if (screenOverMinutes(w.screenMinutes, input.screenLimitMinutes ?? null) > 0) screenOverDays += 1;
+  }
   return {
+    screenMinutes,
+    screenOverDays,
     from,
     to,
     minutes,
