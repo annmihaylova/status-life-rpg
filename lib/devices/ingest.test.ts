@@ -111,6 +111,9 @@ describe("тренировки и ходьба", () => {
   it("сопоставление навыков без учёта регистра и ё", () => {
     expect(matchSkill("фигурное КАТАНИЕ", ctx.skills)).toBe("s-skate");
     expect(matchSkill("Плавание", ctx.skills)).toBeNull();
+    // только по целым словам
+    expect(matchSkill("Бег", [{ id: "ski", name: "Беговые лыжи" }])).toBeNull();
+    expect(matchSkill("Бег", [{ id: "trail", name: "Бег трусцой" }])).toBe("trail");
     expect(workoutName("hiking", "en").name).toBe("Hiking");
     expect(workoutName("Скандинавская ходьба", "ru").name).toBe("Скандинавская ходьба");
   });

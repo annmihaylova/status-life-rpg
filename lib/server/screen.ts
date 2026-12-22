@@ -6,7 +6,7 @@
 import { and, desc, eq, gte, isNotNull, sql } from "drizzle-orm";
 import { withUserTx, type Db, type DbOrTx } from "@/lib/db/client";
 import { appUsage, notificationSettings } from "@/lib/db/schema";
-import { appKey, readScreenLimit, sessionMinutes } from "@/lib/devices/screen";
+import { appKey, dayScreenTotal, readScreenLimit, sessionMinutes } from "@/lib/devices/screen";
 import { localDate, type IsoDate } from "@/lib/game/dates";
 
 let tableSeen = false;
@@ -107,11 +107,14 @@ export async function screenMinutesByDay(db: DbOrTx, userId: string, from?: IsoD
   if (!(await hasTable(db))) return {};
   try {
     const rows = await db
-      .select({ date: appUsage.date, minutes: sql<number>`sum(${appUsage.minutes})::float` })
+      .select({ date: appUsage.date, app: appUsage.appName, minutes: appUsage.minutes })
       .from(appUsage)
-      .where(from ? and(eq(appUsage.userId, userId), gte(appUsage.date, from)) : eq(appUsage.userId, userId))
-      .groupBy(appUsage.date);
-    return Object.fromEntries(rows.filter((r) => r.minutes > 0).map((r) => [r.date, Math.round(r.minutes)]));
+      .where(from ? and(eq(appUsage.userId, userId), gte(appUsage.date, from)) : eq(appUsage.userId, userId));
+    const byDay = new Map<IsoDate, { app: string; minutes: number }[]>();
+    for (const r of rows) byDay.set(r.date, [...(byDay.get(r.date) ?? []), r]);
+    return Object.fromEntries(
+      [...byDay].map(([date, apps]) => [date, Math.round(dayScreenTotal(apps))] as const).filter(([, m]) => m > 0),
+    );
   } catch (e) {
     if (missingTable(e)) return {};
     throw e;

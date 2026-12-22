@@ -12,6 +12,7 @@ import {
   activityEntries,
   checkins,
   entrySkillAllocations,
+  hpDays,
   notificationSettings,
   profiles,
   skillCandidates,
@@ -35,7 +36,9 @@ import { addMeasurement, latestMeasurements } from "@/lib/server/game/measuremen
 import { recomputeUser } from "@/lib/server/game/recompute";
 import { confirmDrafts } from "@/lib/server/game/drafts";
 import { screenAppsForDay, screenLimitOf, setAppMinutes } from "@/lib/server/screen";
+import { freshEvents } from "@/lib/game/engine/fresh";
 import { screenOverMinutes } from "@/lib/game/hp";
+import { dayScreenTotal } from "@/lib/devices/screen";
 import { addMinutesToTime, clientOf, normalizeTime, readAgentRoutine, ROUTINE_DELAY_MINUTES, routinePrompt } from "@/lib/agent/routine";
 
 export type McpSource = "mcp_claude" | "mcp_chatgpt" | "mcp_other";
@@ -101,6 +104,44 @@ export async function getStatus(ctx: McpContext) {
   };
 }
 
+/** Дата не в будущем и не старше года: опечатка в годе ломала бы историю. */
+function isLoggableDate(date: string, today: string): boolean {
+  return isIsoDate(date) && date <= today && date >= addDays(today, -GAME_CONFIG.entry.maxLogAgeDays);
+}
+
+// ───────── самочувствие ─────────
+
+export const wellbeingToolSchema = z.object({
+  date: z.string().optional().describe("YYYY-MM-DD, по умолчанию сегодня"),
+  sleep_hours: z.number().min(0).max(16).optional().describe("сколько часов сна в ночь перед этой датой"),
+  mood: z.number().int().min(1).max(5).optional().describe("самочувствие: 1 плохо … 5 отлично"),
+  sick: z.boolean().optional(),
+  rest_day: z.boolean().optional().describe("человек сам говорит, что это был день отдыха"),
+});
+
+/** Сон, самочувствие, болезнь и отдых из отчёта: влияют на HP, на опыт за дела — нет. */
+export async function recordWellbeing(ctx: McpContext, v: z.infer<typeof wellbeingToolSchema>) {
+  const { tz } = await profileOf(ctx);
+  const today = localDate(new Date(), tz);
+  const date = v.date ?? today;
+  if (!isLoggableDate(date, today)) return { ok: false, error: "bad_date", hint: "YYYY-MM-DD, не в будущем" };
+  const set: Partial<typeof hpDays.$inferInsert> = {};
+  if (v.sleep_hours !== undefined) set.sleepHours = v.sleep_hours;
+  if (v.mood !== undefined) set.mood1to5 = v.mood;
+  if (v.sick !== undefined) set.sick = v.sick;
+  if (v.rest_day !== undefined) set.llmRestDay = v.rest_day;
+  if (Object.keys(set).length === 0) return { ok: false, error: "nothing_to_save" };
+  await withUserTx(ctx.db, ctx.userId, (tx) =>
+    tx
+      .insert(hpDays)
+      .values({ userId: ctx.userId, date, hpMax: 0, hpMorning: 0, hpCurrent: 0, ...set })
+      .onConflictDoUpdate({ target: [hpDays.userId, hpDays.date], set }),
+  );
+  const { result } = await recomputeUser(ctx.db, ctx.userId);
+  const hp = result.hpDays[date];
+  return { ok: true, date, hp: hp ? { current: hp.current, max: hp.max, effects: hp.effects } : null };
+}
+
 // ───────── экранное время ─────────
 
 export const screenTimeSchema = z.object({
@@ -111,12 +152,14 @@ export const screenTimeSchema = z.object({
 
 export async function recordScreenTime(ctx: McpContext, v: z.infer<typeof screenTimeSchema>) {
   const { tz } = await profileOf(ctx);
-  const date = v.date && isIsoDate(v.date) ? v.date : localDate(new Date(), tz);
+  const today = localDate(new Date(), tz);
+  const date = v.date ?? today;
+  if (!isLoggableDate(date, today)) return { ok: false, error: "bad_date" };
   const r = await setAppMinutes(ctx.db, ctx.userId, { date, app: v.app, minutes: v.minutes });
   if (!r.ok) return { ok: false, error: r.error };
   await recomputeUser(ctx.db, ctx.userId);
   const apps = await withUserTx(ctx.db, ctx.userId, (tx) => screenAppsForDay(tx, ctx.userId, date));
-  const total = apps.reduce((s, a) => s + a.minutes, 0);
+  const total = dayScreenTotal(apps);
   const limit = await withUserTx(ctx.db, ctx.userId, (tx) => screenLimitOf(tx, ctx.userId));
   const over = screenOverMinutes(total, limit);
   return {
@@ -142,8 +185,8 @@ async function routineOf(ctx: McpContext) {
 
 /** В get_status: если ежедневный разбор не настроен, агент сам предложит настроить. */
 async function setupHint(ctx: McpContext) {
-  const { routine } = await routineOf(ctx);
-  if (routine) return {};
+  const { routine, settings } = await routineOf(ctx);
+  if (routine || (settings?.channels as { agent_declined?: boolean } | null)?.agent_declined) return {};
   return {
     setup_needed: true,
     setup_hint:
@@ -155,7 +198,7 @@ export async function getSetup(ctx: McpContext) {
   const [{ tz, locale }, { settings, routine }, pending] = await Promise.all([
     profileOf(ctx),
     routineOf(ctx),
-    pendingReports(ctx, 14),
+    pendingReports(ctx),
   ]);
   const reportTime = settings?.checkinLocalTime ?? "21:00";
   return {
@@ -169,7 +212,7 @@ export async function getSetup(ctx: McpContext) {
       : [
           `1. Спроси пользователя, во сколько он обычно надиктовывает отчёт за день в Status (сейчас стоит ${reportTime}).`,
           `2. Предложи создать ежедневную задачу по расписанию (scheduled task) на ${ROUTINE_DELAY_MINUTES} минут позже этого времени, в часовом поясе ${tz}, с текстом routine_prompt. Если твой клиент не умеет задачи по расписанию, скажи пользователю писать тебе «разбери мои отчёты в Status» и выполняй routine_prompt.`,
-          "3. Когда задача создана (или пользователь отказался от неё, но назвал время), вызови save_daily_routine с report_time: Status будет напоминать надиктовать отчёт в это время.",
+          "3. Когда задача создана, вызови save_daily_routine с report_time: Status будет напоминать надиктовать отчёт в это время. Если пользователь отказался от задачи или клиент её не умеет, передай scheduled: false.",
           "4. Посоветуй пользователю разрешить инструменты Status без подтверждения (Always allow) в настройках коннектора, иначе задача по расписанию будет ждать его ответа.",
         ].join("\n"),
   };
@@ -178,6 +221,10 @@ export async function getSetup(ctx: McpContext) {
 export const routineSchema = z.object({
   report_time: z.string().describe("когда пользователь надиктовывает отчёт, HH:MM по его времени"),
   routine_time: z.string().optional().describe("когда задача агента разбирает отчёты, HH:MM; по умолчанию через час после report_time"),
+  scheduled: z
+    .boolean()
+    .optional()
+    .describe("false — пользователь назвал время, но задачу по расписанию не создавали (отказался или клиент не умеет)"),
 });
 
 export async function saveDailyRoutine(ctx: McpContext, v: z.infer<typeof routineSchema>) {
@@ -186,13 +233,20 @@ export async function saveDailyRoutine(ctx: McpContext, v: z.infer<typeof routin
   const routineTime = v.routine_time ? normalizeTime(v.routine_time) : addMinutesToTime(report, ROUTINE_DELAY_MINUTES);
   if (!routineTime) return { ok: false, error: "bad_time", hint: "Нужно время вида 22:00" };
   const { tz } = await profileOf(ctx);
-  const agent = { client: clientOf(ctx.source), report_time: report, routine_time: routineTime, set_at: new Date().toISOString() };
+  const scheduled = v.scheduled ?? true;
+  const agent = scheduled
+    ? { client: clientOf(ctx.source), report_time: report, routine_time: routineTime, set_at: new Date().toISOString() }
+    : null;
   await withUserTx(ctx.db, ctx.userId, async (tx) => {
     const [n] = await tx
       .select({ channels: notificationSettings.channels })
       .from(notificationSettings)
       .where(eq(notificationSettings.userId, ctx.userId));
-    const channels = { ...((n?.channels as Record<string, unknown> | null) ?? { push: true, email: false }), agent };
+    const channels = {
+      ...((n?.channels as Record<string, unknown> | null) ?? { push: true, email: false }),
+      agent,
+      agent_declined: !scheduled,
+    };
     await tx
       .insert(notificationSettings)
       .values({ userId: ctx.userId, checkinLocalTime: report, channels })
@@ -202,26 +256,31 @@ export async function saveDailyRoutine(ctx: McpContext, v: z.infer<typeof routin
     ok: true,
     daily_routine: agent,
     timezone: tz,
-    note: `Status будет напоминать надиктовать отчёт в ${report}; задача агента разбирает отчёты в ${routineTime} (${tz}).`,
+    note: scheduled
+      ? `Status будет напоминать надиктовать отчёт в ${report}; задача агента разбирает отчёты в ${routineTime} (${tz}).`
+      : `Status будет напоминать надиктовать отчёт в ${report} (${tz}). Задачи по расписанию нет: отчёты разбираются, когда пользователь попросит.`,
   };
 }
 
-async function pendingReports(ctx: McpContext, days: number) {
-  const since = new Date(Date.now() - days * 86_400_000);
+const MAX_PENDING_REPORTS = 20;
+
+async function pendingReports(ctx: McpContext, days?: number) {
+  const since = days ? new Date(Date.now() - days * 86_400_000) : new Date(0);
   return withUserTx(ctx.db, ctx.userId, (tx) =>
     tx
       .select({ id: checkins.id, date: checkins.date, transcript: checkins.transcript, createdAt: checkins.createdAt })
       .from(checkins)
       .where(and(eq(checkins.userId, ctx.userId), eq(checkins.status, "pending"), gte(checkins.createdAt, since)))
-      .orderBy(asc(checkins.createdAt)),
+      .orderBy(asc(checkins.createdAt))
+      .limit(MAX_PENDING_REPORTS),
   );
 }
 
 export const pendingSchema = z.object({
-  days: z.number().int().min(1).max(14).optional().describe("за сколько последних дней, по умолчанию 3"),
+  days: z.number().int().min(1).max(365).optional().describe("только за последние N дней; по умолчанию все неразобранные"),
 });
 
-export async function getPendingReports(ctx: McpContext, days = 3) {
+export async function getPendingReports(ctx: McpContext, days?: number) {
   const rows = await pendingReports(ctx, days);
   return {
     reports: rows.map((r) => ({
@@ -243,7 +302,7 @@ export async function completeReport(ctx: McpContext, reportId: string) {
     tx
       .update(checkins)
       .set({ status: "parsed" })
-      .where(and(eq(checkins.userId, ctx.userId), eq(checkins.id, reportId)))
+      .where(and(eq(checkins.userId, ctx.userId), eq(checkins.id, reportId), ne(checkins.status, "confirmed")))
       .returning({ id: checkins.id }),
   );
   return rows.length ? { ok: true } : { ok: false, error: "not_found" };
@@ -451,6 +510,7 @@ export const logItemSchema = z.object({
       }),
     )
     .max(5),
+  is_rest: z.boolean().optional().describe("отдых: прогулка, хобби, общение с близкими — восстанавливает HP"),
   confidence: z.number().min(0).max(1).optional(),
   evidence: z.string().max(500).optional(),
   client_ref: z.string().min(1).max(120).describe("ключ идемпотентности: повтор с тем же client_ref и date не создаёт дубль"),
@@ -465,6 +525,9 @@ export async function logActivities(ctx: McpContext, items: LogItem[]) {
 
   const before = replay((await loadEngineInput(ctx.db, ctx.userId, new Date())).input);
 
+  const { tz } = await profileOf(ctx);
+  const today = localDate(new Date(), tz);
+
   await withUserTx(ctx.db, ctx.userId, async (tx) => {
     const [settings] = await tx.select({ auto: userSettings.autoConfirmAi }).from(userSettings).where(eq(userSettings.userId, ctx.userId));
     autoConfirm = settings?.auto ?? false;
@@ -478,7 +541,7 @@ export async function logActivities(ctx: McpContext, items: LogItem[]) {
     );
 
     for (const item of items) {
-      if (!isIsoDate(item.date)) {
+      if (!isLoggableDate(item.date, today)) {
         results.push({ client_ref: item.client_ref, id: null, status: "error", error: "bad_date" });
         continue;
       }
@@ -527,6 +590,7 @@ export async function logActivities(ctx: McpContext, items: LogItem[]) {
           description: safe(item.description, 300),
           source: ctx.source,
           status: "draft",
+          isRest: item.is_rest ?? false,
           confidence: item.confidence ?? null,
           evidence: item.evidence ? safe(item.evidence, 500) : null,
           clientRef: item.client_ref,
@@ -577,14 +641,13 @@ async function renderMessages(ctx: McpContext, before: EngineResult, after: Engi
     tx.select({ id: skills.id, name: skills.name }).from(skills).where(eq(skills.userId, ctx.userId)),
   );
   const names = new Map(nameRows.map((n) => [n.id, n.name]));
-  const seen = new Set(before.events.map((e) => e.id));
   const out: string[] = [];
   const gained = after.character.totalXp - before.character.totalXp;
   if (gained >= 0.5) {
     const m = xpMessage(gained);
     out.push(fmt(m.key, m.values));
   }
-  for (const e of after.events.filter((x) => !seen.has(x.id))) {
+  for (const e of freshEvents(before.events, after.events)) {
     const m = eventToMessage(e, {
       skill: (id) => safe(names.get(id), 60),
       cluster: (c) => c,

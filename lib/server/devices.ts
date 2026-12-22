@@ -3,12 +3,12 @@
  * Сон → самочувствие дня (HP), тренировки/ходьба/занятия → черновики записей через ту же
  * логику, что у MCP (кандидаты, защита от дублей, автоподтверждение по настройке).
  */
-import { eq } from "drizzle-orm";
+import { and, eq, lt } from "drizzle-orm";
 import type { Db } from "@/lib/db/client";
 import { withUserTx } from "@/lib/db/client";
-import { hpDays, profiles, skills } from "@/lib/db/schema";
+import { activityEntries, hpDays, profiles, skills } from "@/lib/db/schema";
 import { localDate } from "@/lib/game/dates";
-import { parseIngestBody, planIngest } from "@/lib/devices/ingest";
+import { isOnFootWorkout, MIN_WALK_MINUTES, parseIngestBody, planIngest } from "@/lib/devices/ingest";
 import { recomputeUser } from "@/lib/server/game/recompute";
 import { takeSlot, tooManyRequests } from "@/lib/server/rate-limit";
 import { recordAppEvent, setAppMinutes, type AppEventResult } from "@/lib/server/screen";
@@ -68,10 +68,56 @@ export async function handleIngest(db: Db, req: Request): Promise<Response> {
     });
   }
 
+  // ходьба за день без уже записанных пробежек и прогулок-тренировок
+  const walking = plan.entries.filter((e) => e.client_ref.startsWith("device:walking:"));
+  for (const w of walking) {
+    const stored = await withUserTx(db, owner.userId, (tx) =>
+      tx
+        .select({ clientRef: activityEntries.clientRef, description: activityEntries.description, minutes: activityEntries.focusMinutes })
+        .from(activityEntries)
+        .where(and(eq(activityEntries.userId, owner.userId), eq(activityEntries.date, w.date))),
+    );
+    const known = new Set(stored.map((s) => s.clientRef));
+    const onFoot = [
+      ...stored.map((s) => ({ client_ref: s.clientRef ?? "", description: s.description, focus_minutes: s.minutes })),
+      ...plan.entries.filter((e) => e.date === w.date && !known.has(e.client_ref)),
+    ]
+      .filter(isOnFootWorkout)
+      .reduce((sum, e) => sum + e.focus_minutes, 0);
+    w.focus_minutes = Math.max(0, w.focus_minutes - onFoot);
+    if (w.focus_minutes < MIN_WALK_MINUTES) {
+      plan.entries.splice(plan.entries.indexOf(w), 1);
+      plan.skipped += 1;
+    }
+  }
+
   const logged =
     plan.entries.length > 0
       ? await logActivities({ db, userId: owner.userId, tokenId: owner.tokenId, source: "device" }, plan.entries)
       : null;
+  // шаги растут в течение дня: повторная отправка с большим числом обновляет запись
+  let walkingUpdated = 0;
+  for (const w of plan.entries.filter((e) => e.client_ref.startsWith("device:walking:"))) {
+    if (logged?.results.find((r) => r.client_ref === w.client_ref)?.status !== "duplicate") continue;
+    const rows = await withUserTx(db, owner.userId, (tx) =>
+      tx
+        .update(activityEntries)
+        .set({ focusMinutes: w.focus_minutes, evidence: w.evidence })
+        .where(
+          and(
+            eq(activityEntries.userId, owner.userId),
+            eq(activityEntries.date, w.date),
+            eq(activityEntries.clientRef, w.client_ref),
+            eq(activityEntries.source, "device"),
+            lt(activityEntries.focusMinutes, w.focus_minutes),
+          ),
+        )
+        .returning({ status: activityEntries.status }),
+    );
+    if (rows.length) walkingUpdated += 1;
+    if (rows.some((r) => r.status === "confirmed")) await recomputeUser(db, owner.userId);
+  }
+
   // если записи подтвердились автоматически, пересчёт уже был; иначе пересчитываем ради сна и экранного времени
   const screenChanged = screenSaved > 0 || appResults.some((r) => r.status === "closed");
   if ((plan.sleep.length > 0 || screenChanged) && logged?.status !== "confirmed") await recomputeUser(db, owner.userId);
@@ -103,7 +149,8 @@ export async function handleIngest(db: Db, req: Request): Promise<Response> {
     (en ? "Status: " : "Status: ") +
     (parts.length ? parts.join(", ") : en ? "nothing to save" : "нечего записать") +
     (created ? (en ? `. New drafts: ${created}` : `. Новых черновиков: ${created}`) : "") +
-    (dup ? (en ? `. Already saved: ${dup}` : `. Уже было: ${dup}`) : "") +
+    (dup - walkingUpdated > 0 ? (en ? `. Already saved: ${dup - walkingUpdated}` : `. Уже было: ${dup - walkingUpdated}`) : "") +
+    (walkingUpdated ? (en ? ". Walking updated" : ". Ходьба обновлена") : "") +
     (plan.skipped + errors ? (en ? `. Skipped: ${plan.skipped + errors}` : `. Пропущено: ${plan.skipped + errors}`) : "");
 
   return json({

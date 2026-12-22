@@ -154,7 +154,9 @@ export function matchSkill(name: string, skills: UserSkillRef[]): string | null 
   const n = normalize(name);
   const exact = skills.find((s) => normalize(s.name) === n);
   if (exact) return exact.id;
-  const prefix = skills.find((s) => normalize(s.name).startsWith(n) || n.startsWith(normalize(s.name)));
+  // по целым словам: «Бег» подходит к «Бег трусцой», но не к «Беговые лыжи»
+  const starts = (long: string, short: string) => long.startsWith(`${short} `);
+  const prefix = skills.find((s) => starts(normalize(s.name), n) || starts(n, normalize(s.name)));
   return prefix?.id ?? null;
 }
 
@@ -192,6 +194,11 @@ export const MAX_SLEEP_HOURS = 14;
 /** Шагов в минуту обычной ходьбы — для оценки, если часы прислали только шаги. */
 export const STEPS_PER_MINUTE = 100;
 export const MIN_WALK_MINUTES = 10;
+
+/** Тренировки, шаги которых уже входят в дневные шаги. */
+const ON_FOOT = new Set(["Бег", "Running", "Ходьба", "Walking", "Походы", "Hiking"]);
+export const isOnFootWorkout = (e: { client_ref: string; description: string }) =>
+  e.client_ref.startsWith("device:workout:") && ON_FOOT.has(e.description);
 
 function minutesOf(i: { minutes?: number; seconds?: number }): number | null {
   const m = i.minutes ?? (i.seconds !== undefined ? i.seconds / 60 : undefined);

@@ -34,6 +34,8 @@ import {
   requestSkill,
   requestSkillSchema,
   recordScreenTime,
+  recordWellbeing,
+  wellbeingToolSchema,
   routineSchema,
   saveDailyRoutine,
   screenTimeSchema,
@@ -72,6 +74,16 @@ export const MCP_INSTRUCTIONS = `Status — трекер прокачки пер
 
 const json = (data: unknown) => ({ content: [{ type: "text" as const, text: JSON.stringify(data) }] });
 
+/** Ошибка инструмента: подробности — в лог сервера, агенту только код (в тексте ошибки БД есть запрос). */
+async function reply(work: () => Promise<unknown>) {
+  try {
+    return json(await work());
+  } catch (e) {
+    console.error("mcp tool failed", e);
+    return { ...json({ ok: false, error: "internal_error" }), isError: true };
+  }
+}
+
 export function buildMcpServer(ctx: McpContext): McpServer {
   const server = new McpServer({ name: "status", version: "1.0.0" }, { instructions: MCP_INSTRUCTIONS });
 
@@ -82,7 +94,7 @@ export function buildMcpServer(ctx: McpContext): McpServer {
       description: "Уровень, XP до следующего уровня, XP за сегодня, HP и статус-эффекты, характеристики, топ-навыки. Пример: «тебе 40 XP до 12 уровня».",
       annotations: { readOnlyHint: true },
     },
-    async () => json(await getStatus(ctx)),
+    async () => reply(() => getStatus(ctx)),
   );
 
   server.registerTool(
@@ -93,7 +105,7 @@ export function buildMcpServer(ctx: McpContext): McpServer {
       inputSchema: { query: z.string().max(60).optional() },
       annotations: { readOnlyHint: true },
     },
-    async ({ query }) => json(await listSkills(ctx, query)),
+    async ({ query }) => reply(() => listSkills(ctx, query)),
   );
 
   server.registerTool(
@@ -104,7 +116,7 @@ export function buildMcpServer(ctx: McpContext): McpServer {
       inputSchema: { date: z.string().optional().describe("YYYY-MM-DD") },
       annotations: { readOnlyHint: true },
     },
-    async ({ date }) => json(await getDay(ctx, date)),
+    async ({ date }) => reply(() => getDay(ctx, date)),
   );
 
   server.registerTool(
@@ -115,7 +127,7 @@ export function buildMcpServer(ctx: McpContext): McpServer {
         'Создаёт записи активности (черновиками, если пользователь не включил автоподтверждение). Пример элемента: {"date":"2026-11-25","description":"Разбор статьи о белковых интерфейсах","focus_minutes":105,"intensity":1.3,"novelty":1.2,"skills":[{"skill_id":"<из list_skills>","activity_cluster":null,"share":1}],"confidence":0.7,"evidence":"чат 11:00–16:00 с перерывами, параллельно лекция","client_ref":"2026-11-25-prodigy"}. Повтор с тем же client_ref и date не создаёт дубль.',
       inputSchema: { activities: z.array(logItemSchema).min(1).max(30) },
     },
-    async ({ activities }) => json(await logActivities(ctx, activities)),
+    async ({ activities }) => reply(() => logActivities(ctx, activities)),
   );
 
   server.registerTool(
@@ -125,7 +137,7 @@ export function buildMcpServer(ctx: McpContext): McpServer {
       description: "Правка записи, созданной этим же агентом, пока она черновик.",
       inputSchema: updateSchema.shape,
     },
-    async (args) => json(await updateActivity(ctx, args)),
+    async (args) => reply(() => updateActivity(ctx, args)),
   );
 
   server.registerTool(
@@ -136,7 +148,7 @@ export function buildMcpServer(ctx: McpContext): McpServer {
       inputSchema: { id: z.string() },
       annotations: { destructiveHint: true },
     },
-    async ({ id }) => json(await deleteActivity(ctx, id)),
+    async ({ id }) => reply(() => deleteActivity(ctx, id)),
   );
 
   server.registerTool(
@@ -147,7 +159,7 @@ export function buildMcpServer(ctx: McpContext): McpServer {
         "Попросить Систему о навыке (обобщённое название, как в резюме). Сервер проверит похожие (possible_duplicates) или создаст кандидата. Взять навык решает пользователь в приложении — агент навыки не берёт.",
       inputSchema: requestSkillSchema.shape,
     },
-    async (args) => json(await requestSkill(ctx, args)),
+    async (args) => reply(() => requestSkill(ctx, args)),
   );
 
   server.registerTool(
@@ -158,7 +170,7 @@ export function buildMcpServer(ctx: McpContext): McpServer {
         "Результат теста или измерения по внешней шкале для навыка: уровень языка (CEFR), рейтинг Elo, скорость печати, тест Купера, VO₂max, время, оценка. Показывается рядом с уровнем как «последний замер»; может быть ниже прошлого, на опыт не влияет. Записывай только реальный результат, который назвал пользователь.",
       inputSchema: measurementToolSchema.shape,
     },
-    async (args) => json(await recordMeasurementTool(ctx, args)),
+    async (args) => reply(() => recordMeasurementTool(ctx, args)),
   );
 
   server.registerTool(
@@ -170,7 +182,7 @@ export function buildMcpServer(ctx: McpContext): McpServer {
       inputSchema: weekSchema.shape,
       annotations: { readOnlyHint: true },
     },
-    async ({ week_start }) => json(await getWeekSummary(ctx, week_start)),
+    async ({ week_start }) => reply(() => getWeekSummary(ctx, week_start)),
   );
 
   server.registerTool(
@@ -181,7 +193,7 @@ export function buildMcpServer(ctx: McpContext): McpServer {
         "Сохраняет письмо Системы за неделю (week_start из get_week_summary); оно появится в Status → Хроника. Письмо: 80–180 слов на языке пользователя, тёплое и конкретное, с цифрами недели, без лести и без упрёков за пропуски. Покажи текст пользователю перед сохранением.",
       inputSchema: letterSchema.shape,
     },
-    async (args) => json(await saveWeekLetter(ctx, args)),
+    async (args) => reply(() => saveWeekLetter(ctx, args)),
   );
 
   server.registerTool(
@@ -189,10 +201,21 @@ export function buildMcpServer(ctx: McpContext): McpServer {
     {
       title: "Экранное время",
       description:
-        "Минуты в развлекательном приложении за день (Instagram, TikTok, YouTube…), если пользователь назвал их сам, например в отчёте «4 часа сидела в инсте». Заменяет посчитанное за этот день по этому приложению. Сверх своего лимита пользователь утром получит статус «Залипание» (немного меньше HP), опыт за дела не меняется. Не записывай как активность (log_activities).",
+        "Минуты в развлекательном приложении за день (Instagram, TikTok, YouTube…), если пользователь назвал их сам, например в отчёте «4 часа в инсте». Сначала посмотри get_day.screen_time: если там уже есть посчитанное автоматически «Соцсети», эти минуты в него, скорее всего, входят. Заменяет посчитанное за этот день по этому приложению. date — день, о котором говорит человек (для отчёта — дата отчёта). Сверх своего лимита пользователь утром получит статус «Залипание» (немного меньше HP), опыт за дела не меняется. Не записывай как активность (log_activities).",
       inputSchema: screenTimeSchema.shape,
     },
-    async (args) => json(await recordScreenTime(ctx, args)),
+    async (args) => reply(() => recordScreenTime(ctx, args)),
+  );
+
+  server.registerTool(
+    "record_wellbeing",
+    {
+      title: "Сон и самочувствие",
+      description:
+        "Сон, самочувствие, болезнь или день отдыха, если пользователь сам об этом сказал (например в отчёте «4 часа сна», «болею»). Влияет на HP, на опыт за дела — нет. Ничего не додумывай: не названо — не передавай.",
+      inputSchema: wellbeingToolSchema.shape,
+    },
+    async (args) => reply(() => recordWellbeing(ctx, args)),
   );
 
   server.registerTool(
@@ -203,7 +226,7 @@ export function buildMcpServer(ctx: McpContext): McpServer {
         "Как у пользователя настроен ежедневный разбор отчётов: время отчёта, часовой пояс, задача агента (daily_routine), число неразобранных отчётов, текст ежедневной задачи (routine_prompt) и пошаговая инструкция how_to.",
       annotations: { readOnlyHint: true },
     },
-    async () => json(await getSetup(ctx)),
+    async () => reply(() => getSetup(ctx)),
   );
 
   server.registerTool(
@@ -214,7 +237,7 @@ export function buildMcpServer(ctx: McpContext): McpServer {
         "Сохраняет в Status время отчёта (напоминание приходит в это время) и время ежедневного разбора агентом. Вызывай после того, как пользователь назвал время и ты создал задачу по расписанию.",
       inputSchema: routineSchema.shape,
     },
-    async (args) => json(await saveDailyRoutine(ctx, args)),
+    async (args) => reply(() => saveDailyRoutine(ctx, args)),
   );
 
   server.registerTool(
@@ -226,7 +249,7 @@ export function buildMcpServer(ctx: McpContext): McpServer {
       inputSchema: pendingSchema.shape,
       annotations: { readOnlyHint: true },
     },
-    async ({ days }) => json(await getPendingReports(ctx, days)),
+    async ({ days }) => reply(() => getPendingReports(ctx, days)),
   );
 
   server.registerTool(
@@ -236,7 +259,7 @@ export function buildMcpServer(ctx: McpContext): McpServer {
       description: "Отмечает отчёт разобранным после log_activities, чтобы он не попал в следующий разбор.",
       inputSchema: { report_id: z.string() },
     },
-    async ({ report_id }) => json(await completeReport(ctx, report_id)),
+    async ({ report_id }) => reply(() => completeReport(ctx, report_id)),
   );
 
   return server;
@@ -281,6 +304,8 @@ async function authenticate(
   return t ? { userId: claims.userId, tokenId: t.tokenId } : null;
 }
 
+const MAX_BATCH = 20;
+
 /**
  * Обработчик HTTP-запроса MCP: токен (личный `sts_…` или OAuth access token Supabase)
  * → лимит → сервер с инструментами пользователя.
@@ -297,8 +322,14 @@ export async function handleMcpRequest(
   if (!owner) return unauthorized(req, "Invalid, expired or revoked token");
 
   if (req.method === "POST") {
-    const slot = await takeSlot(db, owner.userId, "mcp");
-    if (!slot.ok) return tooManyRequests(slot.retryAfter, "en");
+    // пакет JSON-RPC — это несколько вызовов: считаем каждый, иначе лимит обходится одним запросом
+    const body: unknown = await req.clone().json().catch(() => null);
+    const calls = Array.isArray(body) ? body.length : 1;
+    if (calls > MAX_BATCH) return new Response("batch too large", { status: 413 });
+    for (let i = 0; i < calls; i++) {
+      const slot = await takeSlot(db, owner.userId, "mcp");
+      if (!slot.ok) return tooManyRequests(slot.retryAfter, "en");
+    }
   }
 
   const server = buildMcpServer({ db, userId: owner.userId, tokenId: owner.tokenId, source });

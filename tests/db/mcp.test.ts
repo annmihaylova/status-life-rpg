@@ -147,6 +147,7 @@ describe("MCP: доступ", () => {
         "get_pending_reports",
         "complete_report",
         "record_screen_time",
+        "record_wellbeing",
       ].sort(),
     );
   });
@@ -365,5 +366,55 @@ describe("MCP: ежедневный разбор отчётов агентом",
     expect(after.reports.map((r: { report_id: string }) => r.report_id)).not.toContain(rep.id);
     const [o] = await sql`select status from checkins where id = ${other.id}`;
     expect(o.status).toBe("pending");
+  });
+
+  it("save_daily_routine с scheduled: false ставит напоминание и не обещает разбор", async () => {
+    expect((await call(tokenB, "get_status")).setup_needed).toBe(true);
+    const r = await call(tokenB, "save_daily_routine", { report_time: "20:30", scheduled: false });
+    expect(r.daily_routine).toBeNull();
+    const [n] = await sql`select checkin_local_time, channels from notification_settings where user_id = ${B}`;
+    expect(n.checkin_local_time).toBe("20:30");
+    expect(n.channels.agent).toBeNull();
+    expect((await call(tokenB, "get_status")).setup_needed).toBeUndefined();
+    expect((await call(tokenB, "get_setup")).daily_routine).toBeNull();
+  });
+});
+
+describe("MCP: даты, самочувствие, пакеты", () => {
+  it("record_wellbeing: сон и самочувствие; чужой век и будущее отклоняются", async () => {
+    expect((await call(tokenA, "record_wellbeing", { date: TODAY, sleep_hours: 6, mood: 4 })).ok).toBe(true);
+    const [d] = await sql`select sleep_hours::float as sleep, mood_1_5 as mood from hp_days where user_id = ${A} and date = ${TODAY}`;
+    expect(d).toMatchObject({ sleep: 6, mood: 4 });
+    for (const date of ["1826-12-01", "2999-01-01", "вчера"]) {
+      expect((await call(tokenA, "record_wellbeing", { date, sleep_hours: 7 })).error).toBe("bad_date");
+    }
+    expect((await call(tokenA, "record_wellbeing", {})).error).toBe("nothing_to_save");
+  });
+
+  it("log_activities не принимает дату из чужого века или будущего", async () => {
+    for (const date of ["1826-12-01", "2999-01-01"]) {
+      const r = await call(tokenA, "log_activities", { activities: [activity({ date })] });
+      expect(r.results[0].status, date).not.toBe("created");
+      const [n] = await sql`select count(*)::int as n from activity_entries where user_id = ${A} and date = ${date}`;
+      expect(n.n).toBe(0);
+    }
+  });
+
+  it("слишком большой пакет JSON-RPC отклоняется целиком", async () => {
+    const batch = Array.from({ length: 21 }, (_, i) => ({ jsonrpc: "2.0", id: 1000 + i, method: "tools/list", params: {} }));
+    const res = await handleMcpRequest(
+      db,
+      new Request("http://localhost/api/mcp", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          authorization: `Bearer ${tokenA}`,
+        },
+        body: JSON.stringify(batch),
+      }),
+      { oauth: () => oauthCfg },
+    );
+    expect(res.status).toBe(413);
   });
 });

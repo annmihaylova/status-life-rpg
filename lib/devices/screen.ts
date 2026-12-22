@@ -25,6 +25,23 @@ export function sessionMinutes(openAt: Date, closeAt: Date): number {
 
 export { screenOverMinutes } from "@/lib/game/hp";
 
+/** Общие названия, под которыми считают ссылки без своего названия приложения. */
+const AGGREGATE_KEYS = new Set(["соцсети", "social"]);
+
+/**
+ * Всего минут за день. «Соцсети» (посчитано телефоном) и «Instagram» (названо в отчёте) —
+ * это, скорее всего, одно и то же время: берём большее из двух, а не сумму.
+ */
+export function dayScreenTotal(apps: { app: string; minutes: number }[]): number {
+  let aggregate = 0;
+  let named = 0;
+  for (const a of apps) {
+    if (AGGREGATE_KEYS.has(appKey(a.app))) aggregate += a.minutes;
+    else named += a.minutes;
+  }
+  return Math.max(aggregate, named);
+}
+
 /** Лимит из настроек (notification_settings.channels.screen). Не задан — по умолчанию 2 часа. */
 export function readScreenLimit(channels: unknown): number | null {
   const s = (channels as { screen?: { limit_minutes?: unknown } } | null)?.screen;

@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { appKey, DEFAULT_SCREEN_LIMIT, formatMinutes, MAX_SESSION_MINUTES, readScreenLimit, screenLinkUrl, sessionMinutes } from "./screen";
+import { DEFAULT_SCREEN_LIMIT, MAX_SESSION_MINUTES, appKey, dayScreenTotal, formatMinutes, readScreenLimit, screenLinkUrl, sessionMinutes } from "./screen";
 
 describe("экранное время", () => {
+  it("общий счётчик «Соцсети» и названные приложения не складываются", () => {
+    expect(dayScreenTotal([{ app: "Соцсети", minutes: 120 }, { app: "Instagram", minutes: 90 }])).toBe(120);
+    expect(dayScreenTotal([{ app: "Соцсети", minutes: 30 }, { app: "Instagram", minutes: 90 }])).toBe(90);
+    expect(dayScreenTotal([{ app: "TikTok", minutes: 40 }, { app: "Instagram", minutes: 20 }])).toBe(60);
+    expect(dayScreenTotal([])).toBe(0);
+  });
+
   it("ключ приложения без регистра и лишних пробелов", () => {
     expect(appKey("  Instagram ")).toBe("instagram");
     expect(appKey("ТикТок  Ёлка")).toBe("тикток елка");
