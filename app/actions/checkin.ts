@@ -134,6 +134,10 @@ export async function submitCheckin(
   try {
     raw = await parseCheckinWithLlm(prep.ctx, v.transcript);
   } catch (e) {
+    // разбор не удался — отчёт не оставляем «неразобранным», иначе повтор задвоит записи
+    await withUser(userId, (tx) =>
+      tx.delete(checkins).where(and(eq(checkins.id, prep.checkinId), eq(checkins.userId, userId))),
+    );
     if (e instanceof LlmError) return { error: `llm_${e.code}` };
     throw e;
   }
@@ -256,15 +260,17 @@ export async function splitDraft(id: string): Promise<ActionResult> {
       .select()
       .from(activityEntries)
       .where(and(eq(activityEntries.id, id), eq(activityEntries.userId, userId), eq(activityEntries.status, "draft")));
-    if (!d || d.focusMinutes < 2) return;
+    // черновик-уточнение существующей записи делить нельзя: время посчиталось бы дважды
+    if (!d || d.focusMinutes < 2 || d.mergeWith) return;
     const half = Math.floor(d.focusMinutes / 2);
-    await tx.update(activityEntries).set({ focusMinutes: d.focusMinutes - half, mergeWith: null }).where(eq(activityEntries.id, id));
+    await tx.update(activityEntries).set({ focusMinutes: d.focusMinutes - half }).where(eq(activityEntries.id, id));
     const { id: _old, createdAt: _c, ...copy } = d;
     void _old;
     void _c;
     const [row] = await tx
       .insert(activityEntries)
-      .values({ ...copy, focusMinutes: half, mergeWith: null })
+      // ключ идемпотентности остаётся у первой половины (он уникален в пределах дня)
+      .values({ ...copy, focusMinutes: half, clientRef: null })
       .returning({ id: activityEntries.id });
     const allocs = await tx.select().from(entrySkillAllocations).where(eq(entrySkillAllocations.entryId, id));
     if (allocs.length) {
@@ -275,6 +281,16 @@ export async function splitDraft(id: string): Promise<ActionResult> {
   });
   revalidatePath("/checkin", "layout");
   return { messages: [] };
+}
+
+/** Удалить ещё не разобранный отчёт, чтобы агент не записал его. */
+export async function deleteReport(id: string): Promise<void> {
+  const userId = await requireUserId();
+  z.uuid().parse(id);
+  await withUser(userId, (tx) =>
+    tx.delete(checkins).where(and(eq(checkins.id, id), eq(checkins.userId, userId), eq(checkins.status, "pending"))),
+  );
+  revalidatePath("/checkin");
 }
 
 /** «Подтвердить всё»: все черновики этого отчёта (со слиянием дублей) + пересчёт. */

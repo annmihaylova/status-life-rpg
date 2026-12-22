@@ -10,6 +10,8 @@
 import { addDays, localDate, type IsoDate } from "@/lib/game/dates";
 
 export const REMINDER_WINDOW_MINUTES = 120;
+/** До этого часа ночь ещё считается прошедшим днём: отчёт в 01:00 — про вчера. */
+export const DAY_STARTS_HOUR = 5;
 export const TEEN_LATEST_MINUTES = 22 * 60;
 const TEEN_BANDS = new Set(["13-15", "16-17"]);
 
@@ -66,7 +68,9 @@ export function reminderDue(r: ReminderInput): { due: boolean; day: IsoDate } {
   if (target === null) return { due: false, day: today };
   const nowMin = localMinutes(r.now, tz);
   const since = (nowMin - target + 1440) % 1440;
-  const day = nowMin >= target ? today : addDays(today, -1);
+  const sentFor = nowMin >= target ? today : addDays(today, -1);
+  // напоминание в 02:00 спрашивает про день, который только что закончился
+  const day = target < DAY_STARTS_HOUR * 60 ? addDays(sentFor, -1) : sentFor;
   const due = since < REMINDER_WINDOW_MINUTES && r.lastSentOn !== day;
   return { due, day };
 }

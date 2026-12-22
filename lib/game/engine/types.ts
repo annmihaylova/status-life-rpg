@@ -59,10 +59,17 @@ export type EngineDecision =
   | Decision<"assessment", { bonuses: Partial<Record<GeneralKey, number>> }>
   | Decision<
       "calibration_move",
-      { kind: "start" | "unfold"; general?: GeneralKey; values: Partial<Record<AttributeKey, number>> }
+      {
+        kind: "start" | "unfold";
+        general?: GeneralKey;
+        values: Partial<Record<AttributeKey, number>>;
+        /** значения, которые человек видел, когда переносил очки */
+        from?: Partial<Record<AttributeKey, number>>;
+      }
     >
   | Decision<"calibration_finish", { kind: "start" | "unfold"; general?: GeneralKey }>
-  | Decision<"unfold", { general: GeneralKey }>
+  /** verified — условия проверены в момент нажатия: раскрытие уже не отменяется */
+  | Decision<"unfold", { general: GeneralKey; verified?: boolean }>
   | Decision<"decline_unfold", { general: GeneralKey }>
   /** смежный класс: один из `classOptions`; null — снять */
   | Decision<"choose_side_class", { classKey: string | null }>;
@@ -176,6 +183,8 @@ export interface CalibrationState {
   keys: AttributeKey[];
   /** значения на момент открытия окна */
   base: number[];
+  /** сколько очков уже перенесено в каждую (сумма = 0) */
+  moved: number[];
   opened: IsoDate;
   /** последний день, когда можно переносить очки */
   expires: IsoDate;

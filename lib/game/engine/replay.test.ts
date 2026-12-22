@@ -250,6 +250,33 @@ describe("replay: характеристики", () => {
     expect(r.rejectedDecisions).toHaveLength(1);
   });
 
+  it("калибровка переносит только разницу с увиденным: заработанное очко не теряется", () => {
+    const entries = [entry(D0, 400), entry(addDays(D0, 1), 400)];
+    const r = run({
+      entries,
+      decisions: [
+        decision("take_skill", D0, { skillId: "study", slot: "main" }),
+        decision("assessment", D0, { bonuses: { spirit: 3 } }),
+        // человек видел Разум 11 (10 по оценке + заработанное очко) и переносит 2 очка из Духа
+        decision("calibration_move", addDays(D0, 2), {
+          kind: "start",
+          from: { mind: 11, spirit: 13 },
+          values: { mind: 13, spirit: 11 },
+        }),
+      ],
+      today: addDays(D0, 2),
+    });
+    expect(r.rejectedDecisions).toEqual([]);
+    expect([r.attributes.mind?.value, r.attributes.spirit?.value]).toEqual([13, 11]);
+  });
+
+  it("запись с датой из далёкого прошлого или будущего не участвует в расчёте", () => {
+    const r = run({ entries: [entry("1826-01-01", 60), entry(addDays(D0, 30), 60), entry(D0, 60)] });
+    expect(r.character.totalXp).toBe(60);
+    expect(r.hpDays[D0]).toBeDefined();
+    expect(Object.keys(r.hpDays)).toHaveLength(1);
+  });
+
   it("калибровка после 7 дней отклоняется", () => {
     const r = run({
       decisions: [
@@ -298,6 +325,11 @@ describe("replay: характеристики", () => {
     expect(r.attributes.will?.value).toBe(wil);
     expect(r.attributes.mind?.state).toBe("unfolded");
     expect(r.events.some((e) => e.type === "unfolded")).toBe(true);
+
+    // проверенное при нажатии раскрытие не отменяется, даже если записи потом удалили
+    const kept = run({ decisions: [decision("unfold", D0, { general: "mind", verified: true })] });
+    expect(kept.rejectedDecisions).toEqual([]);
+    expect(kept.attributes.mind?.state).toBe("unfolded");
   });
 
   it("раскрытие до выполнения условий отклоняется", () => {
@@ -335,6 +367,22 @@ describe("replay: уровни, специализации, HP и баффы", (
     expect(r.skills.study.specializations).toEqual([{ milestone: 10, name: "Молекулярная биология" }]);
     const last = r.ledger.filter((l) => l.targetType === "skill").at(-1)!;
     expect(last.multipliers.extraBonus).toBeCloseTo(1.1);
+  });
+
+  it("специализацию можно выбрать в тот же день, когда навык дошёл до вехи", () => {
+    const days = Math.ceil(skillTotalXpForLevel(10) / 180);
+    const entries = Array.from({ length: days }, (_, i) => entry(addDays(D0, i), 180));
+    const last = addDays(D0, days - 1);
+    const r = run({
+      entries,
+      decisions: [
+        decision("take_skill", D0, { skillId: "study", slot: "main" }),
+        decision("choose_specialization", last, { skillId: "study", milestone: 10, name: "Генетика" }),
+      ],
+      today: last,
+    });
+    expect(r.rejectedDecisions).toEqual([]);
+    expect(r.skills.study.specializations).toEqual([{ milestone: 10, name: "Генетика" }]);
   });
 
   it("HP по сну, перегрузу и восстановлению", () => {

@@ -3,7 +3,7 @@
  * При изменении любого значения, влияющего на начисления, повышай FORMULA_VERSION
  * и запускай `pnpm game:recompute`.
  */
-export const FORMULA_VERSION = 1;
+export const FORMULA_VERSION = 2;
 
 export const GAME_CONFIG = {
   /** SPEC 3.2 */
@@ -17,6 +17,10 @@ export const GAME_CONFIG = {
     intensity: { min: 0.5, max: 1.6, presets: [0.5, 1.0, 1.3, 1.6] },
     novelty: { min: 0.9, max: 1.2, presets: [0.9, 1.0, 1.2] },
     focusMinutes: { min: 1, max: 960 },
+    /** насколько давним числом можно записать активность (ИИ, часы) */
+    maxLogAgeDays: 365,
+    /** записи старше (относительно регистрации) движок не считает: защита от опечатки в годе */
+    maxBackfillDays: 731,
     /** мягкое предупреждение «похоже, есть пересечения» */
     dayWarnMinutes: 16 * 60,
     /** максимум навыков в одной записи (PLAN 2а) */

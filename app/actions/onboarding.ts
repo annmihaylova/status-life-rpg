@@ -64,6 +64,16 @@ export async function saveOnboardingAnswers(input: z.input<typeof answersSchema>
   revalidatePath("/onboarding");
 }
 
+/** Часовой пояс браузера — пока в профиле стоит значение по умолчанию. */
+export async function saveTimeZone(timeZone: string): Promise<void> {
+  const userId = await requireUserId();
+  const tz = z.string().max(64).parse(timeZone);
+  if (!isValidTimeZone(tz)) return;
+  await withUser(userId, (tx) =>
+    tx.update(profiles).set({ timezone: tz }).where(and(eq(profiles.id, userId), eq(profiles.timezone, "UTC"))),
+  );
+}
+
 const sleepingSchema = z.object({
   name: z.string().trim().min(2).max(60),
   hours: z.number().min(1).max(30_000),
@@ -198,7 +208,8 @@ export async function runAssessment(): Promise<MutationResult> {
 const calibrationSchema = z.object({
   kind: z.enum(["start", "unfold"]),
   general: z.enum(["body", "mind", "spirit"]).optional(),
-  values: z.record(z.string(), z.number().int().min(10).max(40)),
+  values: z.record(z.string(), z.number().int().min(10).max(999)),
+  from: z.record(z.string(), z.number().int()).optional(),
 });
 
 export async function calibrate(input: z.input<typeof calibrationSchema>): Promise<MutationResult> {

@@ -19,6 +19,8 @@ const logSchema = z
     skillId: z.uuid().nullable(),
     /** новая активность, которой ещё нет среди навыков: станет кандидатом */
     newActivity: z.string().trim().min(2).max(60).nullable(),
+    /** ключ уже существующего кандидата, если выбран он */
+    clusterKey: z.string().max(200).nullish(),
     minutes: z.number().int().min(focusMinutes.min).max(focusMinutes.max),
     intensity: z.number().min(intensity.min).max(intensity.max),
     novelty: z.number().min(novelty.min).max(novelty.max),
@@ -47,7 +49,13 @@ export async function logActivity(input: z.input<typeof logSchema>): Promise<Act
       if (!s) throw new Error("skill_not_found");
       skillName = s.name;
     } else {
-      cluster = clusterKeyOf(v.newActivity!);
+      const [existing] = v.clusterKey
+        ? await tx
+            .select({ key: skillCandidates.clusterKey })
+            .from(skillCandidates)
+            .where(and(eq(skillCandidates.userId, userId), eq(skillCandidates.clusterKey, v.clusterKey)))
+        : [];
+      cluster = existing?.key ?? clusterKeyOf(v.newActivity!);
       skillName = v.newActivity!;
       await tx
         .insert(skillCandidates)
@@ -109,6 +117,8 @@ const timerSchema = z.object({
   endedAt: z.iso.datetime(),
   /** «сколько из этого времени ты реально была в фокусе» (SPEC 4.3), по умолчанию 85 */
   focusPercent: z.number().int().min(10).max(100),
+  /** для забытого таймера (дольше 16 часов) минуты фокуса вводятся вручную */
+  minutes: z.number().int().min(focusMinutes.min).max(focusMinutes.max).optional(),
   intensity: z.number().min(intensity.min).max(intensity.max),
   novelty: z.number().min(novelty.min).max(novelty.max),
 });
@@ -120,10 +130,19 @@ export async function logTimer(input: z.input<typeof timerSchema>): Promise<Acti
   const start = new Date(v.startedAt);
   const end = new Date(v.endedAt);
   const elapsed = (end.getTime() - start.getTime()) / 60_000;
-  if (end.getTime() > Date.now() + 60_000 || elapsed < 1 || elapsed > focusMinutes.max) {
+  const forgotten = elapsed > focusMinutes.max;
+  const ageDays = (Date.now() - start.getTime()) / 86_400_000;
+  if (
+    end.getTime() > Date.now() + 60_000 ||
+    elapsed < 1 ||
+    ageDays > GAME_CONFIG.entry.maxLogAgeDays ||
+    (forgotten && !v.minutes)
+  ) {
     return { messages: [], error: "bad_timer" };
   }
-  const minutes = Math.min(focusMinutes.max, Math.max(focusMinutes.min, Math.round((elapsed * v.focusPercent) / 100)));
+  const minutes = forgotten
+    ? v.minutes!
+    : Math.min(focusMinutes.max, Math.max(focusMinutes.min, Math.round((elapsed * v.focusPercent) / 100)));
   const res = await mutateAndRecompute(userId, async (tx) => {
     const [p] = await tx.select({ tz: profiles.timezone }).from(profiles).where(eq(profiles.id, userId));
     const [s] = await tx
@@ -145,7 +164,9 @@ export async function logTimer(input: z.input<typeof timerSchema>): Promise<Acti
         status: "confirmed",
         confirmedAt: new Date(),
         isRest: s.isRest,
-        evidence: `таймер ${Math.round(elapsed)} мин, фокус ${v.focusPercent}%`,
+        evidence: forgotten
+          ? `таймер ${Math.round(elapsed)} мин, минуты указаны вручную`
+          : `таймер ${Math.round(elapsed)} мин, фокус ${v.focusPercent}%`,
       })
       .returning({ id: activityEntries.id });
     await tx.insert(entrySkillAllocations).values({ entryId: entry.id, userId, skillId: v.skillId, share: 1 });

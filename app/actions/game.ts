@@ -17,7 +17,7 @@ import { GENERAL_KEYS, isPartKey, PART_KEYS } from "@/lib/game/attributes";
 import { avatarSchema } from "@/lib/game/avatar";
 import { GAME_CONFIG } from "@/lib/game/config";
 import { isIsoDate } from "@/lib/game/dates";
-import { mainSlots, secondarySlots } from "@/lib/game/formulas";
+import { canOfferUnfold, mainSlots, secondarySlots } from "@/lib/game/formulas";
 import { mutateAndRecompute, type MutationResult } from "@/lib/server/game/mutate";
 import { getGameView } from "@/lib/server/game/queries";
 import { requireUserId } from "@/lib/server/session";
@@ -63,8 +63,16 @@ export async function takeOfferedSkill(input: z.input<typeof offerSchema>): Prom
     const [cand] = await tx
       .select()
       .from(skillCandidates)
-      .where(and(eq(skillCandidates.userId, userId), eq(skillCandidates.clusterKey, o.clusterKey)));
+      .where(and(eq(skillCandidates.userId, userId), eq(skillCandidates.clusterKey, o.clusterKey)))
+      .for("update");
     if (!cand) throw new ActionError("not_found");
+    // вторая вкладка или двойное нажатие не должны создать второй навык из того же кандидата
+    const [taken] = await tx
+      .select({ id: skills.id })
+      .from(skills)
+      .where(and(eq(skills.userId, userId), eq(skills.clusterKey, o.clusterKey)))
+      .limit(1);
+    if (taken) throw new ActionError("already_taken");
     await assertSlotFree(tx, userId, o.slot);
     const tags = (cand.attributeTags ?? {}) as { primary?: string; secondary?: string };
     const [row] = await tx
@@ -153,6 +161,8 @@ export async function chooseSpecialization(input: z.input<typeof specSchema>): P
   if (!(GAME_CONFIG.specialization.milestones as readonly number[]).includes(s.milestone)) {
     return { messages: [], error: "bad_milestone" };
   }
+  const skill = (await getGameView(userId)).result.skills[s.skillId];
+  if (!skill?.pendingSpecializations.includes(s.milestone)) return { messages: [], error: "bad_milestone" };
   return run(userId, async (tx) => {
     await tx
       .insert(skillSpecializations)
@@ -172,8 +182,17 @@ const generalSchema = z.enum(GENERAL_KEYS);
 export async function unfoldAttribute(general: string): Promise<ActionResult> {
   const userId = await requireUserId();
   const g = generalSchema.parse(general);
+  const { result } = await getGameView(userId);
+  const a = result.attributes[g];
+  if (
+    !a ||
+    a.state === "unfolded" ||
+    !canOfferUnfold({ characterLevel: result.character.level, xpSinceStart: a.xpTotal, activeDaysTotal: a.activeDaysTotal })
+  ) {
+    return { messages: [], error: "unfold_not_ready" };
+  }
   return run(userId, async (tx) => {
-    await tx.insert(gameDecisions).values({ userId, kind: "unfold", payload: { general: g } });
+    await tx.insert(gameDecisions).values({ userId, kind: "unfold", payload: { general: g, verified: true } });
   });
 }
 

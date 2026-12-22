@@ -137,6 +137,19 @@ export async function persistEngineResult(tx: Tx, userId: string, r: EngineResul
     }
   }
 
+  // кандидаты, о которых движок больше не знает (их записи удалены), обнуляем — кроме просьб пользователя
+  const known = Object.keys(r.candidates);
+  await tx
+    .update(skillCandidates)
+    .set({ xpPool: 0, minutesTotal: 0, daysSeen: 0, firstSeen: null, lastSeen: null, offerStatus: "accruing", offeredAt: null })
+    .where(
+      and(
+        eq(skillCandidates.userId, userId),
+        eq(skillCandidates.requested, false),
+        ...(known.length > 0 ? [notInArray(skillCandidates.clusterKey, known)] : []),
+      ),
+    );
+
   // кандидаты в навыки (название и теги ставит классификатор — их не трогаем)
   for (const c of Object.values(r.candidates)) {
     const values = {
@@ -157,12 +170,28 @@ export async function persistEngineResult(tx: Tx, userId: string, r: EngineResul
       });
   }
 
-  // HP: пишем результат, входные поля (сон, самочувствие) не трогаем
-  for (const h of Object.values(r.hpDays)) {
-    const values = { hpMax: h.max, hpMorning: h.morning, hpCurrent: h.current, effects: h.effects };
+  // HP: пишем результат, входные поля (сон, самочувствие) не трогаем.
+  // Пачками: по запросу на день пересчёт за год делал бы сотни обращений к БД.
+  const hp = Object.values(r.hpDays).map((h) => ({
+    userId,
+    date: h.date,
+    hpMax: h.max,
+    hpMorning: h.morning,
+    hpCurrent: h.current,
+    effects: h.effects,
+  }));
+  for (let i = 0; i < hp.length; i += 500) {
     await tx
       .insert(hpDays)
-      .values({ userId, date: h.date, ...values })
-      .onConflictDoUpdate({ target: [hpDays.userId, hpDays.date], set: values });
+      .values(hp.slice(i, i + 500))
+      .onConflictDoUpdate({
+        target: [hpDays.userId, hpDays.date],
+        set: {
+          hpMax: sql`excluded.hp_max`,
+          hpMorning: sql`excluded.hp_morning`,
+          hpCurrent: sql`excluded.hp_current`,
+          effects: sql`excluded.effects`,
+        },
+      });
   }
 }

@@ -56,9 +56,10 @@ const payloadSchemas = {
     kind: z.enum(["start", "unfold"]),
     general: general.optional(),
     values: attrValues,
+    from: attrValues.optional(),
   }),
   calibration_finish: z.object({ kind: z.enum(["start", "unfold"]), general: general.optional() }),
-  unfold: z.object({ general }),
+  unfold: z.object({ general, verified: z.boolean().optional() }),
   decline_unfold: z.object({ general }),
   choose_side_class: z.object({ classKey: z.string().max(60).nullable() }),
 } as const;
@@ -101,7 +102,10 @@ export async function loadEngineInput(db: DbOrTx, userId: string, now: Date): Pr
     .orderBy(asc(activityEntries.date));
   const ids = entryRows.map((e) => e.id);
   const allocRows = ids.length
-    ? await db.select().from(entrySkillAllocations).where(inArray(entrySkillAllocations.entryId, ids))
+    ? await db
+        .select()
+        .from(entrySkillAllocations)
+        .where(and(eq(entrySkillAllocations.userId, userId), inArray(entrySkillAllocations.entryId, ids)))
     : [];
   const allocByEntry = new Map<string, typeof allocRows>();
   for (const a of allocRows) {

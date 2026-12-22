@@ -57,6 +57,14 @@ import type {
   XpLedgerEvent,
 } from "./types";
 
+/** решения, которые могут стать возможными только после записей того же дня */
+const RETRY_AFTER_DAY = new Set<EngineDecision["kind"]>([
+  "unfold",
+  "choose_specialization",
+  "calibration_move",
+  "calibration_finish",
+]);
+
 interface AttrInternal extends AttributeState {
   progress: AttributeProgress;
 }
@@ -76,7 +84,10 @@ export function replay(input: EngineInput): EngineResult {
   const skillDefs = new Map<string, SkillDef>(input.skills.map((s) => [s.id, s]));
   const requested = new Set(input.requestedClusters);
 
-  const entries = [...input.entries].sort(
+  // Даты вне разумных границ (опечатка в годе) не участвуют: иначе цикл по дням растянулся бы на века.
+  const earliest = addDays(input.registeredOn, -C.entry.maxBackfillDays);
+  const latest = addDays(input.today, 1);
+  const entries = input.entries.filter((e) => e.date >= earliest && e.date <= latest).sort(
     (a, b) =>
       a.date.localeCompare(b.date) || a.orderKey.localeCompare(b.orderKey) || a.id.localeCompare(b.id),
   );
@@ -279,6 +290,7 @@ export function replay(input: EngineInput): EngineResult {
           kind: "start",
           keys,
           base: keys.map((k) => attrs.get(k)!.value),
+          moved: keys.map(() => 0),
           opened: d.date,
           expires: addDays(d.date, sc.days - 1),
           closed: false,
@@ -289,12 +301,18 @@ export function replay(input: EngineInput): EngineResult {
       case "calibration_move": {
         const w = findWindow(d.payload.kind, d.payload.general);
         if (!w || w.closed || d.date > w.expires) return reject(d, "calibration_closed");
-        const next = w.keys.map((k) => d.payload.values[k] ?? attrs.get(k)!.value);
-        const v = validateCalibration(w.base, next, w.rules);
+        // Переносим разницу с тем, что человек видел (`from`): очки, заработанные за окно, не теряются.
+        const delta = w.keys.map((k) => {
+          const to = d.payload.values[k];
+          return to === undefined ? 0 : to - (d.payload.from?.[k] ?? attrs.get(k)!.value);
+        });
+        const moved = w.moved.map((m, i) => m + delta[i]);
+        const v = validateCalibration(w.base, w.base.map((b, i) => b + moved[i]), w.rules);
         if (!v.ok) return reject(d, v.reason);
+        w.moved = moved;
         w.keys.forEach((k, i) => {
           const a = attrs.get(k)!;
-          a.value = a.progress.value = next[i];
+          a.value = a.progress.value = a.value + delta[i];
         });
         return;
       }
@@ -308,7 +326,9 @@ export function replay(input: EngineInput): EngineResult {
         const g = d.payload.general;
         const a = attrs.get(g)!;
         if (unfolded.has(g)) return reject(d, "already_unfolded");
+        // Раскрытие необратимо: проверенное при нажатии не отменяется, даже если потом удалили записи.
         if (
+          !d.payload.verified &&
           !canOfferUnfold({
             characterLevel: level(),
             xpSinceStart: a.xpTotal,
@@ -368,6 +388,7 @@ export function replay(input: EngineInput): EngineResult {
       general: g,
       keys: parts,
       base: values,
+      moved: values.map(() => 0),
       opened: date,
       expires: addDays(date, u.calibrationDays - 1),
       closed: false,
@@ -417,7 +438,10 @@ export function replay(input: EngineInput): EngineResult {
   ) => {
     const w = attributeTagWeights(Boolean(primary && secondary));
     if (primary) addAttr(primary, xp * w.primary, minutes, entryId, why);
-    if (secondary) addAttr(secondary, xp * (primary ? w.secondary : 1), minutes, entryId, why);
+    // оба тега в одной общей характеристике — минуты активного дня считаем один раз
+    const sameTarget =
+      primary && secondary && resolveAttribute(primary, unfolded) === resolveAttribute(secondary, unfolded);
+    if (secondary) addAttr(secondary, xp * (primary ? w.secondary : 1), sameTarget ? 0 : minutes, entryId, why);
   };
 
   const noSkillWeight = C.experiments.noSkillAttributeWeight[exp.noSkillAttributeWeight];
@@ -720,9 +744,23 @@ export function replay(input: EngineInput): EngineResult {
   let returnBreak = 0;
 
   for (let date = firstDate; date <= lastDate; date = addDays(date, 1)) {
-    // смежный класс выбирают из вариантов, известных на конец дня, — применяем после закрытия дня
+    // Смежный класс выбирают из вариантов, известных на конец дня, а раскрытие и специализацию
+    // могут предложить и принять в один и тот же день: такие решения применяем после записей дня.
     const dayDecisions = decisionsByDay.get(date) ?? [];
-    for (const d of dayDecisions) if (d.kind !== "choose_side_class") applyDecision(d);
+    const later: EngineDecision[] = [];
+    for (const d of dayDecisions) {
+      if (d.kind === "choose_side_class") continue;
+      if (d.kind === "unfold" && d.payload.verified) {
+        later.push(d);
+        continue;
+      }
+      const before = rejected.length;
+      applyDecision(d);
+      if (rejected.length > before && RETRY_AFTER_DAY.has(d.kind)) {
+        rejected.pop();
+        later.push(d);
+      }
+    }
 
     const dayEntries = entriesByDay.get(date) ?? [];
     const breakBefore = dayEntries.length > 0 && lastActiveDate ? diffDays(date, lastActiveDate) - 1 : null;
@@ -793,6 +831,7 @@ export function replay(input: EngineInput): EngineResult {
       });
       hpDays[date] = { ...hp, date, restDay };
     }
+    for (const d of later) applyDecision(d);
     closeProgress(date, dayEntries.length > 0, restDay, breakBefore);
     for (const d of dayDecisions) if (d.kind === "choose_side_class") applyDecision(d);
 
@@ -826,7 +865,7 @@ export function replay(input: EngineInput): EngineResult {
     hpDays,
     ledger,
     events,
-    calibrations: windows.map((w) => ({ ...w, base: [...w.base], keys: [...w.keys] })),
+    calibrations: windows.map((w) => ({ ...w, base: [...w.base], moved: [...w.moved], keys: [...w.keys] })),
     titles: [...earnedTitles.entries()].map(([key, earnedOn]) => ({ key, earnedOn })),
     characterClass: currentClass,
     sideClass,

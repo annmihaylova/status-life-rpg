@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq, gte } from "drizzle-orm";
+import { and, count, desc, eq, gte } from "drizzle-orm";
 import { adminDb, withUser } from "@/lib/db";
 import {
   activityEntries,
@@ -41,6 +41,8 @@ export interface GameView {
   /** минуты фокуса по навыку: всего и по дням за 30 дней (для спарклайнов) */
   skillMinutes: Map<string, { total: number; byDay: Map<IsoDate, number> }>;
   todayXp: number;
+  /** сколько записей ждут подтверждения */
+  drafts: number;
 }
 
 /**
@@ -59,8 +61,18 @@ export async function getGameView(userId: string): Promise<GameView> {
     const declines = await tx
       .select({ payload: gameDecisions.payload })
       .from(gameDecisions)
-      .where(and(eq(gameDecisions.userId, userId), eq(gameDecisions.kind, "decline_unfold")));
-    return { character, skillRows, candRows, declines };
+      .where(
+        and(
+          eq(gameDecisions.userId, userId),
+          eq(gameDecisions.kind, "decline_unfold"),
+          gte(gameDecisions.decidedAt, new Date(now.getTime() - 7 * 86_400_000)),
+        ),
+      );
+    const [drafts] = await tx
+      .select({ n: count() })
+      .from(activityEntries)
+      .where(and(eq(activityEntries.userId, userId), eq(activityEntries.status, "draft")));
+    return { character, skillRows, candRows, declines, drafts: drafts?.n ?? 0 };
   });
 
   const since = addDays(input.today, -29);
@@ -88,6 +100,7 @@ export async function getGameView(userId: string): Promise<GameView> {
 
   return {
     today: input.today,
+    drafts: data.drafts,
     input,
     result,
     character: data.character,

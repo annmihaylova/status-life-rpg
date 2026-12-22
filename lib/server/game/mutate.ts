@@ -5,6 +5,7 @@ import { adminDb, withUser, type Tx } from "@/lib/db";
 import { skillCandidates, skills } from "@/lib/db/schema";
 import type { AttributeKey } from "@/lib/game/attributes";
 import { replay } from "@/lib/game/engine/replay";
+import { freshEvents } from "@/lib/game/engine/fresh";
 import type { EngineResult, GameEvent } from "@/lib/game/engine/types";
 import { eventToMessage, xpMessage, type MessageTone } from "@/lib/game/messages";
 import { className, titleName } from "@/lib/game/progression";
@@ -48,8 +49,7 @@ export async function diffMessages(
   before: EngineResult,
   after: EngineResult,
 ): Promise<UiSystemMessage[]> {
-  const seen = new Set(before.events.map((e) => e.id));
-  const fresh = after.events.filter((e) => !seen.has(e.id));
+  const fresh = freshEvents(before.events, after.events);
   const gained = after.character.totalXp - before.character.totalXp;
   if (fresh.length === 0 && gained < 0.5) return [];
 
