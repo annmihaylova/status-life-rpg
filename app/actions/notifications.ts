@@ -5,14 +5,16 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { adminDb, withUser } from "@/lib/db";
 import { notificationSettings, profiles, pushSubscriptions } from "@/lib/db/schema";
+import { isPushEndpoint } from "@/lib/notifications/endpoint";
 import { isTimeZone, parseLocalTime } from "@/lib/notifications/schedule";
+import { takeSlot } from "@/lib/server/rate-limit";
 import { getVapidKeys, reminderPayload, sendPushToUser } from "@/lib/server/push";
 import { recomputeUser } from "@/lib/server/game/recompute";
 import { createScreenLinkToken } from "@/lib/server/screen-link";
 import { requireUserId } from "@/lib/server/session";
 
 const subscriptionSchema = z.object({
-  endpoint: z.url().startsWith("https://").max(1000),
+  endpoint: z.url().max(1000).refine(isPushEndpoint),
   keys: z.object({ p256dh: z.string().min(10).max(200), auth: z.string().min(8).max(100) }),
 });
 
@@ -28,6 +30,7 @@ export async function savePushSubscription(input: unknown): Promise<{ error?: st
   const v = subscriptionSchema.safeParse(input);
   if (!v.success) return { error: "push_failed" };
   const db = adminDb();
+  if (!(await takeSlot(db, userId, "game")).ok) return { error: "rate_limited" };
   await db
     .insert(pushSubscriptions)
     .values({ userId, endpoint: v.data.endpoint, keys: v.data.keys })
@@ -72,6 +75,7 @@ export async function saveReminder(input: z.input<typeof reminderSchema>): Promi
 /** Пробное уведомление на все устройства пользователя. */
 export async function sendTestPush(locale: string): Promise<{ sent: number; error?: string }> {
   const userId = await requireUserId();
+  if (!(await takeSlot(adminDb(), userId, "game")).ok) return { sent: 0, error: "rate_limited" };
   const res = await sendPushToUser(adminDb(), userId, { ...reminderPayload(locale), tag: "test" });
   return res.sent > 0 ? { sent: res.sent } : { sent: 0, error: "push_failed" };
 }
@@ -83,6 +87,7 @@ export async function setScreenLimit(limit: number | null): Promise<{ error?: st
   const userId = await requireUserId();
   const v = screenLimitSchema.safeParse(limit);
   if (!v.success) return { error: "generic" };
+  if (!(await takeSlot(adminDb(), userId, "game")).ok) return { error: "rate_limited" };
   await withUser(userId, async (tx) => {
     const [n] = await tx
       .select({ channels: notificationSettings.channels })
@@ -107,6 +112,7 @@ export async function createScreenLinks(label: string): Promise<{ token?: string
   const userId = await requireUserId();
   const l = z.string().trim().min(1).max(40).safeParse(label);
   if (!l.success) return { error: "generic" };
+  if (!(await takeSlot(adminDb(), userId, "game")).ok) return { error: "rate_limited" };
   const token = await createScreenLinkToken(adminDb(), userId, l.data);
   revalidatePath("/settings");
   return { token };

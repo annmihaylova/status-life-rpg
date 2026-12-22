@@ -9,6 +9,7 @@ import { apiTokens, profiles, userSettings } from "@/lib/db/schema";
 import { LOCALE_COOKIE } from "@/i18n/config";
 import { generateToken, hashToken } from "@/lib/server/mcp/tokens";
 import { requireUserId } from "@/lib/server/session";
+import { createClient } from "@/lib/supabase/server";
 
 const MAX_ACTIVE_TOKENS = 10;
 
@@ -35,10 +36,19 @@ export async function createApiToken(label: string): Promise<{ token?: string; e
 export async function revokeApiToken(id: string): Promise<void> {
   const userId = await requireUserId();
   z.uuid().parse(id);
-  await adminDb()
+  const [row] = await adminDb()
     .update(apiTokens)
     .set({ revokedAt: new Date() })
-    .where(and(eq(apiTokens.id, id), eq(apiTokens.userId, userId)));
+    .where(and(eq(apiTokens.id, id), eq(apiTokens.userId, userId)))
+    .returning({ hash: apiTokens.tokenHash });
+  // OAuth-клиенту отзываем и согласие в Supabase: иначе его токены живут дальше,
+  // а повторное подключение не спросит согласия и останется заблокированным
+  const clientId = row?.hash.startsWith(`oauth:${userId}:`) ? row.hash.slice(`oauth:${userId}:`.length) : null;
+  if (clientId) {
+    const supabase = await createClient();
+    const { error } = await supabase.auth.oauth.revokeGrant({ clientId });
+    if (error) console.error("revokeGrant failed", error.message);
+  }
   revalidatePath("/settings");
 }
 

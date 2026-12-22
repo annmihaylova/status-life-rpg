@@ -14,6 +14,7 @@ import {
   profiles,
   pushSubscriptions,
 } from "@/lib/db/schema";
+import { isPushEndpoint } from "@/lib/notifications/endpoint";
 import { reminderDue } from "@/lib/notifications/schedule";
 import en from "@/messages/en.json";
 import ru from "@/messages/ru.json";
@@ -76,11 +77,13 @@ export async function sendPushToUser(db: Db, userId: string, payload: PushPayloa
   let failed = 0;
   for (const s of subs) {
     const k = s.keys as { p256dh?: string; auth?: string };
-    if (!k.p256dh || !k.auth) continue;
+    if (!k.p256dh || !k.auth || !isPushEndpoint(s.endpoint)) continue;
     try {
       await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: k.p256dh, auth: k.auth } }, JSON.stringify(payload), {
         vapidDetails: { subject: subject(), publicKey: keys.publicKey, privateKey: keys.privateKey },
         TTL: 3 * 3600,
+        // зависший сервер не должен задерживать напоминания остальным
+        timeout: 10_000,
         urgency: "normal",
       });
       sent += 1;

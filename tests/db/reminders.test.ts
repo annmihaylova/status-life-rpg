@@ -20,7 +20,7 @@ beforeAll(async () => {
             values (${U}, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', ${`${U}@remind.test`}, '{}', '{}', now(), now())`;
   await sql`update profiles set timezone = 'America/Toronto' where id = ${U}`;
   await sql`update notification_settings set checkin_local_time = '21:00', enabled = true, last_sent_on = null where user_id = ${U}`;
-  // адрес, который не ответит: отправка считается неудачной, но подписка не удаляется
+  // адрес не из сервисов уведомлений: на него не отправляем, но и подписку не удаляем
   await sql`insert into push_subscriptions (user_id, endpoint, keys)
             values (${U}, ${`https://127.0.0.1:1/push/${U}`}, ${JSON.stringify({ p256dh: "BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8QcYP7DkM", auth: "tBHItJI5svbpez7KI4CCXg" })}::jsonb)`;
 });
@@ -70,7 +70,7 @@ describe("напоминания", () => {
     expect(first.due).toBeGreaterThanOrEqual(1);
     const [n] = await sql`select last_sent_on from notification_settings where user_id = ${U}`;
     expect(String(n.last_sent_on)).toBe("2026-11-26");
-    // подписка с недоступным адресом: ошибка сети, но не 404/410 — подписку не удаляем
+    // неудачная отправка (не 404/410) подписку не удаляет
     expect(await sql`select 1 from push_subscriptions where user_id = ${U}`).toHaveLength(1);
 
     const again = await runCheckinReminders(db, new Date(NOW.getTime() + 15 * 60_000));

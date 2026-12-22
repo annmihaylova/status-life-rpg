@@ -235,16 +235,37 @@ describe("RLS", () => {
     }
   });
 
-  it("хранилище своих 3D-моделей: только своя папка", async () => {
+  it("токен OAuth-клиента (есть client_id) не видит и не меняет ничего напрямую", async () => {
+    const asClient = <T>(fn: (tx: postgres.TransactionSql) => Promise<T>) =>
+      asRole("authenticated", A, async (tx) => {
+        const claims = JSON.stringify({ sub: A, role: "authenticated", client_id: "some-client" });
+        await tx`select set_config('request.jwt.claims', ${claims}, true)`;
+        return fn(tx);
+      });
+    for (const [table, col] of Object.entries(OWNER_COL)) {
+      const r = await asClient((tx) => tx.unsafe(`select count(*)::int as n from ${table} where ${col} = $1`, [A]));
+      expect(r[0].n, table).toBe(0);
+    }
+    await expect(asClient((tx) => tx`insert into skills (user_id, name) values (${A}, 'x')`)).rejects.toThrow(
+      /row-level security/,
+    );
+    const upd = await asClient((tx) => tx`update skills set name = 'x' where user_id = ${A}`);
+    expect(upd.count).toBe(0);
+    const del = await asClient((tx) => tx`delete from activity_entries where user_id = ${A}`);
+    expect(del.count).toBe(0);
+  });
+
+  it("бакет убранных 3D-моделей: загрузить нельзя, свои старые файлы видит только владелец", async () => {
     const mine = `${A}/rls-test.vrm`;
-    const ins = (uid: string, name: string) =>
-      asRole("authenticated", uid, (tx) => tx`insert into storage.objects (bucket_id, name) values ('vrm-user', ${name}) returning id`);
-    await expect(ins(B, mine)).rejects.toThrow(/row-level security|permission denied/);
-    expect(await ins(A, mine)).toHaveLength(1);
-    // чтение: в одной транзакции (с откатом) кладём файл от имени A и смотрим глазами B и A
+    await expect(
+      asRole("authenticated", A, (tx) => tx`insert into storage.objects (bucket_id, name) values ('vrm-user', ${mine})`),
+    ).rejects.toThrow(/row-level security|permission denied/);
+    // чтение: в одной транзакции (с откатом) кладём файл как сервер и смотрим глазами B и A
     const claims = (uid: string) => JSON.stringify({ sub: uid, role: "authenticated" });
-    const seen = await asRole("authenticated", A, async (tx) => {
+    const seen = await asRole("authenticated", null, async (tx) => {
+      await tx`reset role`;
       await tx`insert into storage.objects (bucket_id, name) values ('vrm-user', ${mine})`;
+      await tx`set local role authenticated`;
       await tx`select set_config('request.jwt.claims', ${claims(B)}, true)`;
       const byB = await tx`select 1 from storage.objects where bucket_id = 'vrm-user' and name = ${mine}`;
       await tx`select set_config('request.jwt.claims', ${claims(A)}, true)`;

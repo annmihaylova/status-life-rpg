@@ -14,7 +14,7 @@ export async function GET() {
   const supabase = await createClient();
   const { data } = await supabase.auth.getClaims();
   const userId = data?.claims?.sub;
-  if (typeof userId !== "string") return new Response("unauthorized", { status: 401 });
+  if (typeof userId !== "string" || data?.claims?.client_id) return new Response("unauthorized", { status: 401 });
   const email = typeof data?.claims?.email === "string" ? data.claims.email : null;
   const slot = await takeSlot(adminDb(), userId, "export");
   if (!slot.ok) return tooManyRequests(slot.retryAfter);

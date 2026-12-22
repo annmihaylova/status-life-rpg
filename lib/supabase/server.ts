@@ -32,5 +32,7 @@ export async function createClient() {
 export async function getUserId(): Promise<string | null> {
   const supabase = await createClient();
   const { data } = await supabase.auth.getClaims();
+  // токен OAuth-клиента (есть client_id) не считается входом человека
+  if (data?.claims?.client_id) return null;
   return (data?.claims?.sub as string | undefined) ?? null;
 }
