@@ -89,12 +89,25 @@ function SystemWindow({ messages, onClose }: { messages: UiSystemMessage[]; onCl
 
   useEffect(() => {
     if (reduce || messages.length === 0) return;
-    const timers = messages.map((_, i) => setTimeout(() => setRevealed(i + 1), (i + 1) * LINE_MS));
+    const timers = messages.map((_, i) => setTimeout(() => setRevealed((n) => Math.max(n, i + 1)), (i + 1) * LINE_MS));
     return () => timers.forEach(clearTimeout);
   }, [messages, reduce]);
 
-  if (messages.length === 0) return null;
   const done = visible >= messages.length;
+  // первое нажатие показывает все строки сразу, второе закрывает
+  const advance = useCallback(() => {
+    if (done) onClose();
+    else setRevealed(messages.length);
+  }, [done, messages.length, onClose]);
+
+  useEffect(() => {
+    if (messages.length === 0) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && advance();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [messages.length, advance]);
+
+  if (messages.length === 0) return null;
 
   return (
     <div
@@ -102,7 +115,7 @@ function SystemWindow({ messages, onClose }: { messages: UiSystemMessage[]; onCl
       role="dialog"
       aria-modal="true"
       aria-label={t("systemWindow")}
-      onClick={done ? onClose : undefined}
+      onClick={advance}
     >
       {epic && !reduce && (
         <motion.div
@@ -116,8 +129,11 @@ function SystemWindow({ messages, onClose }: { messages: UiSystemMessage[]; onCl
       <motion.section
         initial={reduce ? false : { opacity: 0, scale: 0.96 }}
         animate={{ opacity: 1, scale: 1 }}
-        className="system-panel w-full max-w-md space-y-2 p-5 font-mono text-sm"
-        onClick={(e) => e.stopPropagation()}
+        className="system-panel max-h-[85dvh] w-full max-w-md space-y-2 overflow-y-auto overscroll-contain p-5 font-mono text-sm"
+        onClick={(e) => {
+          e.stopPropagation();
+          if (!done) setRevealed(messages.length);
+        }}
       >
         <ul className="space-y-2" aria-live="polite">
           {messages.slice(0, visible).map((m) => (

@@ -3,6 +3,10 @@
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
+import { unfoldAttribute } from "@/app/actions/game";
+import { useSystem } from "@/components/game/system-messages";
+import { ConfirmButton } from "@/components/ui/confirm-button";
 import { Bar, Stars } from "@/components/ui/primitives";
 import { isPartKey, parentOf, partsOf, type AttributeKey, type GeneralKey } from "@/lib/game/attributes";
 
@@ -26,6 +30,8 @@ export function AttributeCard({ a }: { a: AttributeCardData }) {
   const tg = useTranslations("game");
   const tStatus = useTranslations("status");
   const [open, setOpen] = useState(false);
+  // шторка рендерится в body: внутри .system-panel (backdrop-filter) fixed-элемент прилипает к панели
+  const [mounted, setMounted] = useState(false);
   const name = tg(`attributes.${a.key}`);
   const ready = a.unfold
     ? [a.unfold.level >= a.unfold.levelNeed, a.unfold.xp >= a.unfold.xpNeed, a.unfold.days >= a.unfold.daysNeed].filter(Boolean).length
@@ -35,7 +41,10 @@ export function AttributeCard({ a }: { a: AttributeCardData }) {
     <li>
       <button
         type="button"
-        onClick={() => setOpen(true)}
+        onClick={() => {
+          setMounted(true);
+          setOpen(true);
+        }}
         aria-label={t("open", { attr: name })}
         className="w-full rounded-xl border p-2 text-left transition hover:brightness-125"
         style={{ borderColor: `color-mix(in oklab, ${a.color} 45%, transparent)` }}
@@ -44,14 +53,14 @@ export function AttributeCard({ a }: { a: AttributeCardData }) {
           {name}
         </span>
         <span className="block font-mono text-2xl">{a.value}</span>
-        <Stars count={a.stars} label={tStatus("stars", { stars: a.stars })} />
+        <Stars compact count={a.stars} label={tStatus("stars", { stars: a.stars })} />
         {a.unfold && (
           <span className="mt-1 block font-mono text-[10px] text-muted">
             {tStatus("unfoldReadiness", { ready, total: 3 })}
           </span>
         )}
       </button>
-      <AttributeSheet a={a} name={name} open={open} onClose={() => setOpen(false)} />
+      {mounted && createPortal(<AttributeSheet a={a} name={name} open={open} onClose={() => setOpen(false)} />, document.body)}
     </li>
   );
 }
@@ -71,6 +80,10 @@ function AttributeSheet({
   const tg = useTranslations("game");
   const tStatus = useTranslations("status");
   const reduce = useReducedMotion();
+  const { run, pending } = useSystem();
+  const canUnfold = a.unfold
+    ? a.unfold.level >= a.unfold.levelNeed && a.unfold.xp >= a.unfold.xpNeed && a.unfold.days >= a.unfold.daysNeed
+    : false;
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -169,6 +182,16 @@ function AttributeSheet({
                     <Bar value={Math.min(c.v, c.m)} max={c.m} color={a.color} label={c.label} />
                   </div>
                 ))}
+                {canUnfold && (
+                  <ConfirmButton
+                    className="w-full"
+                    disabled={pending}
+                    confirmLabel={t("unfoldConfirm")}
+                    onConfirm={() => run(() => unfoldAttribute(a.key)).then(onClose)}
+                  >
+                    {t("unfoldNow")}
+                  </ConfirmButton>
+                )}
               </section>
             )}
           </motion.section>

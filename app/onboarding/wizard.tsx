@@ -3,7 +3,7 @@
 import { motion, useReducedMotion } from "motion/react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   addSleepingSkill,
   calibrate,
@@ -12,6 +12,7 @@ import {
   removeSleepingSkill,
   runAssessment,
   saveOnboardingAnswers,
+  saveTimeZone,
   takeStarterSkills,
 } from "@/app/actions/onboarding";
 import { AvatarEditor } from "@/components/game/avatar-editor";
@@ -72,13 +73,20 @@ const ATTR_COLOR: Record<GeneralKey, string> = {
 
 export function OnboardingWizard({ data }: { data: WizardData }) {
   const t = useTranslations("onboarding");
-  const router = useRouter();
   const { run, pending } = useSystem();
   const [step, setStep] = useState<Step>(data.assessed ? "assessment" : "age");
   const [answers, setAnswers] = useState(data.answers);
   const loc = data.locale;
   const label = (o: { ru: string; en: string }) => (loc === "en" ? o.en : o.ru);
   const idx = STEPS.indexOf(step);
+
+  useEffect(() => {
+    window.scrollTo({ top: 0 });
+  }, [step]);
+  useEffect(() => {
+    // даже если все вопросы пропущены, дни и напоминания должны считаться по местному времени
+    void saveTimeZone(Intl.DateTimeFormat().resolvedOptions().timeZone);
+  }, []);
 
   const saveAnswers = async () => {
     await saveOnboardingAnswers({
@@ -155,7 +163,7 @@ export function OnboardingWizard({ data }: { data: WizardData }) {
         />
       )}
 
-      {step === "name" && <NameStep initial={data.gameName} />}
+      {step === "name" && <NameStep initialName={data.gameName} initialAvatar={data.avatar} />}
 
       {step !== "starter" && step !== "assessment" && step !== "name" && (
         <footer className="flex gap-2 pt-2">
@@ -174,38 +182,41 @@ export function OnboardingWizard({ data }: { data: WizardData }) {
       )}
     </div>
   );
+}
 
-  function NameStep({ initial }: { initial: string }) {
-    const [name, setName] = useState(initial);
-    const [avatar, setAvatar] = useState<AvatarConfig>(data.avatar);
-    return (
-      <form
-        className="space-y-4"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          const r = await run(() => finishOnboarding({ gameName: name.trim() || t("name.default"), avatar }));
-          if (r && !r.error) router.push("/");
-        }}
-      >
-        <Panel>
-          <AvatarEditor value={avatar} onChange={setAvatar} />
-        </Panel>
-        <label className="block space-y-2">
-          <span className="text-sm">{t("name.label")}</span>
-          <input
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            maxLength={40}
-            placeholder={t("name.placeholder")}
-            className="w-full rounded-xl border border-panel-border bg-black/30 px-3 py-3 outline-none focus:border-accent"
-          />
-        </label>
-        <Button type="submit" className="w-full" disabled={pending}>
-          {t("name.finish")}
-        </Button>
-      </form>
-    );
-  }
+function NameStep({ initialName, initialAvatar }: { initialName: string; initialAvatar: AvatarConfig }) {
+  const t = useTranslations("onboarding");
+  const router = useRouter();
+  const { run, pending } = useSystem();
+  const [name, setName] = useState(initialName);
+  const [avatar, setAvatar] = useState<AvatarConfig>(initialAvatar);
+  return (
+    <form
+      className="space-y-4"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        const r = await run(() => finishOnboarding({ gameName: name.trim() || t("name.default"), avatar }));
+        if (r && !r.error) router.push("/");
+      }}
+    >
+      <Panel>
+        <AvatarEditor value={avatar} onChange={setAvatar} />
+      </Panel>
+      <label className="block space-y-2">
+        <span className="text-sm">{t("name.label")}</span>
+        <input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          maxLength={40}
+          placeholder={t("name.placeholder")}
+          className="w-full rounded-xl border border-panel-border bg-black/30 px-3 py-3 outline-none focus:border-accent"
+        />
+      </label>
+      <Button type="submit" className="w-full" disabled={pending}>
+        {t("name.finish")}
+      </Button>
+    </form>
+  );
 }
 
 function GroupsStep({
@@ -620,7 +631,7 @@ function AssessmentStep({ data, onDone }: { data: WizardData; onDone: () => void
             if (cal && !cal.closed) {
               const changed = GENERAL_KEYS.some((g) => values[g] !== base[g]);
               if (changed) {
-                const r = await calibrate({ kind: "start", values });
+                const r = await calibrate({ kind: "start", values, from: data.values });
                 if (r.error) return r;
               }
               await finishCalibration({ kind: "start" });

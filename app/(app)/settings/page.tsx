@@ -39,7 +39,13 @@ export default async function SettingsPage() {
       screenToken: await activeScreenToken(tx, userId, n?.channels),
     };
   });
-  const fmt = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  const fmt = new Intl.DateTimeFormat(locale, {
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: data.reminder.timeZone,
+  });
 
   return (
     <>
@@ -76,7 +82,7 @@ export default async function SettingsPage() {
         <p>
           {data.routine
             ? t("routine.on", {
-                client: { claude: "Claude", chatgpt: "ChatGPT" }[data.routine.client] ?? "ИИ",
+                client: { claude: "Claude", chatgpt: "ChatGPT" }[data.routine.client] ?? t("routine.otherClient"),
                 time: data.routine.routine_time,
                 report: data.routine.report_time,
               })

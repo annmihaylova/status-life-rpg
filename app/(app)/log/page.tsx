@@ -17,7 +17,7 @@ export default async function LogPage() {
 
   const candidates = view.candidates
     .filter((c) => c.offerStatus !== "accepted" && c.offerStatus !== "declined")
-    .map((c) => c.suggestedName ?? c.clusterKey);
+    .map((c) => ({ key: c.clusterKey, name: c.suggestedName ?? c.clusterKey }));
 
   return (
     <>

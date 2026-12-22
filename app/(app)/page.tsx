@@ -24,7 +24,7 @@ import { parseAvatar } from "@/lib/game/avatar";
 import { className, titleName } from "@/lib/game/progression";
 import { getGameView } from "@/lib/server/game/queries";
 import { withUser } from "@/lib/db";
-import { formatMinutes } from "@/lib/devices/screen";
+import { dayScreenTotal, formatMinutes } from "@/lib/devices/screen";
 import { screenAppsForDay, screenLimitOf } from "@/lib/server/screen";
 import { requireUserId } from "@/lib/server/session";
 import { attrColor, tagLabel } from "@/lib/ui/game";
@@ -43,7 +43,7 @@ export default async function StatusPage() {
     apps: await screenAppsForDay(tx, userId, view.today),
     limit: await screenLimitOf(tx, userId),
   }));
-  const screenTotal = screen.apps.reduce((s, a) => s + a.minutes, 0);
+  const screenTotal = dayScreenTotal(screen.apps);
   const unfolded = new Set(
     GENERAL_KEYS.filter((g) => r.attributes[g]?.state === "unfolded"),
   ) as Set<GeneralKey>;
@@ -152,6 +152,12 @@ export default async function StatusPage() {
         </Panel>
       )}
 
+      {view.drafts > 0 && (
+        <Link href="/journal" className="system-panel block border-star/60 p-4 text-sm text-star hover:brightness-125">
+          {t("drafts", { n: view.drafts })}
+        </Link>
+      )}
+
       {offers.map((c) => (
         <SkillOfferCard key={c.cluster} cluster={c.cluster} name={candName.get(c.cluster) ?? c.cluster} />
       ))}
@@ -179,6 +185,7 @@ export default async function StatusPage() {
           names={Object.fromEntries(c.keys.map((k) => [k, attrName(k)]))}
           base={c.base}
           current={Object.fromEntries(c.keys.map((k) => [k, r.attributes[k]?.value ?? 10]))}
+          moved={c.moved}
           rules={c.rules}
         />
       ))}
@@ -261,12 +268,12 @@ export default async function StatusPage() {
       </Link>
 
       <footer className="flex items-center justify-between text-xs text-muted">
-        <span>{new Date().toLocaleDateString(locale)}</span>
-        <Link href="/settings" className="underline underline-offset-4 hover:text-foreground">
+        <span>{new Intl.DateTimeFormat(locale, { timeZone: "UTC" }).format(new Date(`${view.today}T00:00:00Z`))}</span>
+        <Link href="/settings" className="inline-flex min-h-11 items-center px-2 underline underline-offset-4 hover:text-foreground">
           {t("settings")}
         </Link>
         <form action="/auth/signout" method="post">
-          <button type="submit" className="underline underline-offset-4 hover:text-foreground">
+          <button type="submit" className="min-h-11 px-2 underline underline-offset-4 hover:text-foreground">
             {t("signOut")}
           </button>
         </form>

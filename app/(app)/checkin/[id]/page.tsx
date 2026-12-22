@@ -1,15 +1,29 @@
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
+import { z } from "zod";
+import { readAgentRoutine } from "@/lib/agent/routine";
+import { addDays, localDate } from "@/lib/game/dates";
 import { Panel } from "@/components/ui/primitives";
 import { withUser } from "@/lib/db";
-import { activityEntries, checkins, entrySkillAllocations, skillCandidates, skills } from "@/lib/db/schema";
+import {
+  activityEntries,
+  checkins,
+  entrySkillAllocations,
+  notificationSettings,
+  profiles,
+  skillCandidates,
+  skills,
+} from "@/lib/db/schema";
 import { requireUserId } from "@/lib/server/session";
+import { PendingReport } from "./pending-report";
 import { ReviewList, type ReviewDraft } from "./review-list";
 
 export default async function CheckinReviewPage({ params }: PageProps<"/checkin/[id]">) {
   const userId = await requireUserId();
   const { id } = await params;
+  // чужой или испорченный адрес — «не найдено», а не ошибка сервера
+  if (!z.uuid().safeParse(id).success) notFound();
   const t = await getTranslations("checkin");
 
   const data = await withUser(userId, async (tx) => {
@@ -47,7 +61,14 @@ export default async function CheckinReviewPage({ params }: PageProps<"/checkin/
           .from(activityEntries)
           .where(inArray(activityEntries.id, targetIds))
       : [];
-    return { checkin, drafts, allocs, cands, targets };
+    const [settings] = await tx
+      .select({ channels: notificationSettings.channels })
+      .from(notificationSettings)
+      .where(eq(notificationSettings.userId, userId));
+    const [profile] = await tx.select({ tz: profiles.timezone }).from(profiles).where(eq(profiles.id, userId));
+    const today = localDate(new Date(), profile?.tz || "UTC");
+    const day = checkin.date === today ? "today" : checkin.date === addDays(today, -1) ? "yesterday" : null;
+    return { checkin, drafts, allocs, cands, targets, day: day as "today" | "yesterday" | null, routine: readAgentRoutine(settings?.channels) };
   });
   if (!data) notFound();
 
@@ -88,7 +109,16 @@ export default async function CheckinReviewPage({ params }: PageProps<"/checkin/
           <p className="mt-2 text-xs text-muted">{t("questionsHint")}</p>
         </Panel>
       )}
-      <ReviewList checkinId={id} drafts={drafts} />
+      {data.checkin.status === "pending" && drafts.length === 0 ? (
+        <PendingReport
+          id={id}
+          transcript={data.checkin.transcript}
+          day={data.day}
+          routineTime={data.routine?.routine_time ?? null}
+        />
+      ) : (
+        <ReviewList checkinId={id} drafts={drafts} />
+      )}
     </>
   );
 }

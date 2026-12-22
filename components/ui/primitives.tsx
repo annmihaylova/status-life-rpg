@@ -108,9 +108,10 @@ export function Bar({
 }
 
 /** 10 звёзд прогресса к следующему очку характеристики. */
-export function Stars({ count, label }: { count: number; label: string }) {
+export function Stars({ count, label, compact = false }: { count: number; label: string; compact?: boolean }) {
   return (
-    <div className="flex gap-0.5" role="img" aria-label={label}>
+    // compact — два ряда по пять: в узкой карточке десять в ряд не помещаются
+    <div className={cn("gap-0.5", compact ? "grid w-fit grid-cols-5" : "flex")} role="img" aria-label={label}>
       {Array.from({ length: 10 }, (_, i) => (
         <span key={i} className={cn("text-xs", i < count ? "text-star" : "text-white/15")} aria-hidden>
           ★

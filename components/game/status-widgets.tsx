@@ -32,13 +32,16 @@ export function WellbeingWidget({
   const { run, pending } = useSystem();
   return (
     <div className="space-y-2">
-      <p className="text-xs text-muted">{t("sleep")}</p>
+      <p className="text-xs text-muted">
+        {t("sleep")}
+        {sleepHours != null && <span className="ml-2 font-mono text-foreground">{t("sleepValue", { hours: sleepHours })}</span>}
+      </p>
       <div className="flex flex-wrap gap-1.5">
         {SLEEP_OPTIONS.map((h) => (
           <Chip
             key={h}
             disabled={pending}
-            selected={sleepHours != null && (h === 9 ? sleepHours >= 9 : h === 4 ? sleepHours <= 4 : sleepHours === h)}
+            selected={sleepHours != null && (h === 9 ? sleepHours >= 9 : h === 4 ? sleepHours <= 4 : Math.round(sleepHours) === h)}
             onClick={() => run(() => setWellbeing({ date, sleepHours: h }))}
             className="min-w-11 font-mono"
           >
@@ -164,6 +167,7 @@ export function UnfoldCalibration({
   names,
   base,
   current,
+  moved,
   rules,
 }: {
   general: string;
@@ -171,19 +175,22 @@ export function UnfoldCalibration({
   names: Record<string, string>;
   base: number[];
   current: Record<string, number>;
+  moved: number[];
   rules: { pointsTotal: number; min: number; max: number };
 }) {
   const t = useTranslations("status.calibration");
   const { run, pending } = useSystem();
   const [values, setValues] = useState(current);
-  const baseMap = Object.fromEntries(keys.map((k, i) => [k, base[i]]));
+  // очки, заработанные уже после раскрытия, в калибровке не участвуют
+  const earned = Object.fromEntries(keys.map((k, i) => [k, current[k] - base[i] - moved[i]]));
+  const baseMap = Object.fromEntries(keys.map((k, i) => [k, base[i] + earned[k]]));
   const used = keys.reduce((s, k) => s + Math.max(0, values[k] - baseMap[k]), 0);
   const total = keys.reduce((s, k) => s + values[k], 0);
-  const baseTotal = base.reduce((a, b) => a + b, 0);
+  const baseTotal = keys.reduce((s, k) => s + baseMap[k], 0);
   const adjust = (k: string, d: number) =>
     setValues((v) => {
       const n = v[k] + d;
-      if (n < rules.min || n > rules.max) return v;
+      if (n - earned[k] < rules.min || n - earned[k] > rules.max) return v;
       const next = { ...v, [k]: n };
       const u = keys.reduce((s, x) => s + Math.max(0, next[x] - baseMap[x]), 0);
       return u > rules.pointsTotal ? v : next;
@@ -213,7 +220,7 @@ export function UnfoldCalibration({
         onClick={() =>
           run(async () => {
             if (keys.some((k) => values[k] !== current[k])) {
-              const r = await calibrate({ kind: "unfold", general: general as "body", values });
+              const r = await calibrate({ kind: "unfold", general: general as "body", values, from: current });
               if (r.error) return r;
             }
             return finishCalibration({ kind: "unfold", general });

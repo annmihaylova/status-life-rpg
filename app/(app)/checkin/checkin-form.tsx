@@ -7,6 +7,7 @@ import { saveReport, submitCheckin } from "@/app/actions/checkin";
 import { VoiceInput } from "@/components/game/voice-input";
 import { Button, Chip, Panel } from "@/components/ui/primitives";
 import { appendTranscript, claudePrompt } from "@/lib/checkin/voice";
+import { useStoredText } from "@/lib/ui/use-stored-text";
 
 /**
  * Вечерний отчёт (SPEC 4.2): текст или голос. Если разбор через API подключён — Система
@@ -17,7 +18,12 @@ export function CheckinForm({
   available,
   maxChars,
   routineTime,
+  userId,
+  defaultDay,
 }: {
+  userId: string;
+  /** ночью (до 5 утра) человек обычно рассказывает про прошедший день */
+  defaultDay: "today" | "yesterday";
   available: boolean;
   maxChars: number;
   /** когда ИИ-агент разбирает отчёты (настраивается в Claude), null — не настроено */
@@ -27,8 +33,8 @@ export function CheckinForm({
   const tc = useTranslations("common");
   const locale = useLocale();
   const router = useRouter();
-  const [text, setText] = useState("");
-  const [day, setDay] = useState<"today" | "yesterday">("today");
+  const [text, setText] = useStoredText(`status.report.${userId}`);
+  const [day, setDay] = useState<"today" | "yesterday">(defaultDay);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -39,7 +45,7 @@ export function CheckinForm({
       setSaved(false);
       setText((prev) => appendTranscript(prev, chunk, maxChars));
     },
-    [maxChars],
+    [maxChars, setText],
   );
   const ready = text.trim().length >= 10;
 
@@ -92,7 +98,10 @@ export function CheckinForm({
                 try {
                   const r = await submitCheckin({ day, transcript: text });
                   if (r.error) setError(tc(`errors.${r.error}`));
-                  else if (r.checkinId) router.push(`/checkin/${r.checkinId}`);
+                  else if (r.checkinId) {
+                    setText("");
+                    router.push(`/checkin/${r.checkinId}`);
+                  }
                 } catch {
                   setError(tc("errors.generic"));
                 }

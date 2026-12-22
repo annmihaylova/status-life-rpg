@@ -119,9 +119,11 @@ export function ReviewList({ checkinId, drafts }: { checkinId: string; drafts: R
             <Button disabled={pending} onClick={() => run(() => confirmEntry(d.id).then((r) => (router.refresh(), r)))}>
               {t("confirm")}
             </Button>
-            <Button variant="outline" disabled={pending || d.minutes < 2} onClick={() => run(() => splitDraft(d.id).then((r) => (router.refresh(), r)))}>
-              {t("split")}
-            </Button>
+            {!d.merge && (
+              <Button variant="outline" disabled={pending || d.minutes < 2} onClick={() => run(() => splitDraft(d.id).then((r) => (router.refresh(), r)))}>
+                {t("split")}
+              </Button>
+            )}
             <Button variant="danger" disabled={pending} onClick={() => run(() => deleteEntry(d.id).then((r) => (router.refresh(), r)))}>
               {t("delete")}
             </Button>
@@ -135,7 +137,7 @@ export function ReviewList({ checkinId, drafts }: { checkinId: string; drafts: R
         onClick={() =>
           run(async () => {
             const r = await confirmCheckin(checkinId);
-            router.push("/");
+            if (!r.error) router.push("/");
             return r;
           })
         }

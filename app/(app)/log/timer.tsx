@@ -5,13 +5,19 @@ import { useTranslations } from "next-intl";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { logTimer } from "@/app/actions/log";
 import { useSystem } from "@/components/game/system-messages";
+import { ConfirmButton } from "@/components/ui/confirm-button";
 import { Button, Chip, Panel } from "@/components/ui/primitives";
 
 interface Running {
   skillId: string;
   name: string;
   startedAt: string;
+  /** нажат «Стоп»: хранится вместе с таймером, чтобы не сбиться после перезагрузки */
+  stoppedAt?: string | null;
 }
+
+/** длиннее — это забытый таймер: минуты человек вводит сам */
+const MAX_MINUTES = 960;
 
 const KEY = "status.timer";
 const EVENT = "status-timer";
@@ -68,7 +74,9 @@ export function Timer({ skills }: { skills: { id: string; name: string }[] }) {
   const { run, pending } = useSystem();
   const running = parse(useSyncExternalStore(subscribe, read, () => null));
   const [skillId, setSkillId] = useState<string | null>(null);
-  const [stoppedAt, setStoppedAt] = useState<string | null>(null);
+  const stoppedAt = running?.stoppedAt ?? null;
+  const setStoppedAt = (at: string | null) => running && write({ ...running, stoppedAt: at });
+  const [manual, setManual] = useState("");
   const [percent, setPercent] = useState(85);
   const [novelty, setNovelty] = useState(1);
   const [now, setNow] = useState(() => Date.now());
@@ -97,7 +105,6 @@ export function Timer({ skills }: { skills: { id: string; name: string }[] }) {
           onClick={() => {
             const s = skills.find((x) => x.id === skillId);
             if (!s) return;
-            setStoppedAt(null);
             setNow(Date.now());
             write({ skillId: s.id, name: s.name, startedAt: new Date().toISOString() });
           }}
@@ -111,6 +118,9 @@ export function Timer({ skills }: { skills: { id: string; name: string }[] }) {
   const end = stoppedAt ? new Date(stoppedAt).getTime() : now;
   const elapsedMs = end - new Date(running.startedAt).getTime();
   const elapsedMin = Math.round(elapsedMs / 60_000);
+  const forgotten = elapsedMin > MAX_MINUTES;
+  const manualMin = Number(manual);
+  const manualOk = manualMin >= 1 && manualMin <= MAX_MINUTES;
   const focusMin = Math.round((elapsedMin * percent) / 100);
 
   if (!stoppedAt) {
@@ -121,9 +131,15 @@ export function Timer({ skills }: { skills: { id: string; name: string }[] }) {
           {clock(elapsedMs)}
         </p>
         <div className="flex gap-2">
-          <Button variant="outline" className="flex-1" onClick={() => write(null)}>
+          <ConfirmButton
+            variant="outline"
+            className="flex-1"
+            skip={elapsedMin < 2}
+            confirmLabel={t("confirmDiscard")}
+            onConfirm={() => write(null)}
+          >
             {t("cancel")}
-          </Button>
+          </ConfirmButton>
           <Button className="flex-1" onClick={() => setStoppedAt(new Date().toISOString())}>
             {t("stop")}
           </Button>
@@ -139,12 +155,13 @@ export function Timer({ skills }: { skills: { id: string; name: string }[] }) {
         startedAt: running.startedAt,
         endedAt: stoppedAt,
         focusPercent: percent,
+        minutes: forgotten ? Math.round(manualMin) : undefined,
         intensity,
         novelty,
       });
       if (!r.error) {
         write(null);
-        setStoppedAt(null);
+        setManual("");
         router.push("/");
       }
       return r;
@@ -159,7 +176,19 @@ export function Timer({ skills }: { skills: { id: string; name: string }[] }) {
         <p className="text-sm text-hp">{t("tooShort")}</p>
       ) : (
         <>
-          <label className="block space-y-2">
+          {forgotten && (
+            <label className="block space-y-2">
+              <span className="block text-sm text-hp">{t("forgotten")}</span>
+              <input
+                inputMode="numeric"
+                value={manual}
+                onChange={(e) => setManual(e.target.value.replace(/\D/g, ""))}
+                placeholder={tl("customMin")}
+                className="w-full rounded-xl border border-panel-border bg-black/30 px-3 py-2 outline-none focus:border-accent"
+              />
+            </label>
+          )}
+          <label className={forgotten ? "hidden" : "block space-y-2"}>
             <span className="block text-sm">{t("focusQuestion")}</span>
             <input
               type="range"
@@ -189,7 +218,7 @@ export function Timer({ skills }: { skills: { id: string; name: string }[] }) {
               <button
                 key={i.key}
                 type="button"
-                disabled={pending}
+                disabled={pending || (forgotten && !manualOk)}
                 onClick={() => save(i.value)}
                 className="min-h-14 rounded-xl border border-panel-border px-3 py-2 text-left text-sm transition hover:border-accent disabled:opacity-40"
               >
@@ -204,9 +233,15 @@ export function Timer({ skills }: { skills: { id: string; name: string }[] }) {
         <Button variant="outline" className="flex-1" onClick={() => setStoppedAt(null)}>
           {t("resume")}
         </Button>
-        <Button variant="danger" className="flex-1" onClick={() => (write(null), setStoppedAt(null))}>
+        <ConfirmButton
+          variant="danger"
+          className="flex-1"
+          skip={elapsedMin < 2}
+          confirmLabel={t("confirmDiscard")}
+          onConfirm={() => write(null)}
+        >
           {t("discard")}
-        </Button>
+        </ConfirmButton>
       </div>
     </Panel>
   );

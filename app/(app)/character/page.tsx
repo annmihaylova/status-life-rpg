@@ -28,12 +28,16 @@ export default async function CharacterPage() {
   const r = view.result;
   const en = locale === "en";
   const earned = new Map(earnedRows.map((r) => [r.key, r.at.toISOString().slice(0, 10)]));
+  const day = new Intl.DateTimeFormat(locale, { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+  const shown = (iso: string | null) => (iso ? day.format(new Date(`${iso}T00:00:00Z`)) : null);
   const titles = TITLES.map((x) => ({
     key: x.key,
     name: en ? x.en : x.ru,
     description: en ? x.desc_en : x.desc_ru,
     earnedOn: earned.get(x.key) ?? null,
-  })).sort((a, b) => (b.earnedOn ?? "").localeCompare(a.earnedOn ?? ""));
+  }))
+    .sort((a, b) => (b.earnedOn ?? "").localeCompare(a.earnedOn ?? ""))
+    .map((x) => ({ ...x, earnedOn: shown(x.earnedOn) }));
 
   return (
     <>

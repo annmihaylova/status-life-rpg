@@ -77,7 +77,7 @@ export function SkillMeasurement({ skillId, latest, today }: { skillId: string; 
             type="button"
             disabled={pending}
             onClick={() => confirm(t("deleteConfirm")) && start(async () => (await deleteMeasurement(latest.id), router.refresh()))}
-            className="shrink-0 text-[10px] text-muted underline underline-offset-2 hover:text-hp"
+            className="min-h-10 shrink-0 px-2 text-xs text-muted underline underline-offset-2 hover:text-hp"
           >
             {t("delete")}
           </button>

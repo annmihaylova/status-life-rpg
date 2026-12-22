@@ -122,11 +122,11 @@ export default async function SkillsPage({ searchParams }: PageProps<"/skills">)
     <>
       <header className="flex items-center justify-between">
         <h1 className="text-lg font-semibold">{t("title")}</h1>
-        <nav className="flex gap-3 text-xs" aria-label={t("sortLabel")}>
-          <Link href="/skills" aria-current={!byRecent ? "true" : undefined} className={!byRecent ? "text-accent" : "text-muted"}>
+        <nav className="flex gap-1 text-xs" aria-label={t("sortLabel")}>
+          <Link href="/skills" aria-current={!byRecent ? "true" : undefined} className={cn("inline-flex min-h-11 items-center px-2", byRecent ? "text-muted" : "text-accent")}>
             {t("sortLevel")}
           </Link>
-          <Link href="/skills?sort=recent" aria-current={byRecent ? "true" : undefined} className={byRecent ? "text-accent" : "text-muted"}>
+          <Link href="/skills?sort=recent" aria-current={byRecent ? "true" : undefined} className={cn("inline-flex min-h-11 items-center px-2", byRecent ? "text-accent" : "text-muted")}>
             {t("sortRecent")}
           </Link>
         </nav>

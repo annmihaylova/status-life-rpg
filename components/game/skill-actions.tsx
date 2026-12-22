@@ -4,6 +4,7 @@ import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { archiveSkill, moveSkill, setSkillTags } from "@/app/actions/game";
 import { deleteEntry, confirmEntry } from "@/app/actions/log";
+import { ConfirmButton } from "@/components/ui/confirm-button";
 import { Button, Chip } from "@/components/ui/primitives";
 import { PART_KEYS, type PartKey } from "@/lib/game/attributes";
 import { useSystem } from "./system-messages";
@@ -23,8 +24,11 @@ export function SkillActions({
   if (status === "archived") {
     return (
       <div className="flex gap-2">
+        <Button variant="outline" disabled={pending} onClick={() => run(() => moveSkill({ skillId, slot: "main" }))}>
+          {t("restoreMain")}
+        </Button>
         <Button variant="outline" disabled={pending} onClick={() => run(() => moveSkill({ skillId, slot: "secondary" }))}>
-          {t("restore")}
+          {t("restoreSecondary")}
         </Button>
       </div>
     );
@@ -41,9 +45,14 @@ export function SkillActions({
           {t("toSecondary")}
         </Button>
       )}
-      <Button variant="ghost" disabled={pending} onClick={() => run(() => archiveSkill(skillId))}>
+      <ConfirmButton
+        variant="ghost"
+        disabled={pending}
+        confirmLabel={t("archiveConfirm")}
+        onConfirm={() => run(() => archiveSkill(skillId))}
+      >
         {t("archive")}
-      </Button>
+      </ConfirmButton>
     </div>
   );
 }

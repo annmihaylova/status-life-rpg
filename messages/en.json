@@ -196,8 +196,11 @@
       "measurement_skill_not_found": "Skill not found.",
       "measurement_future_date": "The date cannot be in the future.",
       "delete_confirm": "Type the word “delete” to confirm.",
-      "rate_limited": "Too many requests in a row. Wait a bit and try again."
-    }
+      "rate_limited": "Too many requests in a row. Wait a bit and try again.",
+      "already_taken": "This skill is already taken.",
+      "unfold_not_ready": "The unfolding conditions are not met yet."
+    },
+    "loading": "Loading…"
   },
   "onboarding": {
     "progress": "Step {step} of {total}",
@@ -295,7 +298,8 @@
     "wellbeing": {
       "sleep": "How long did you sleep last night?",
       "sick": "I am sick",
-      "rest": "Rest day today"
+      "rest": "Rest day today",
+      "sleepValue": "{hours, number} h"
     },
     "offer": {
       "text": "[System] Recurring activity detected. Skill available: {name}. Take it?",
@@ -333,7 +337,8 @@
     "chronicle": "Chronicle",
     "screenToday": "Screen time today: {total} of {limit}",
     "screenTodayNoLimit": "Screen time today: {total}",
-    "screenOver": "Over the limit: Doomscrolling tomorrow morning."
+    "screenOver": "Over the limit: Doomscrolling tomorrow morning.",
+    "drafts": "{n, plural, one {# draft is waiting for confirmation} other {# drafts are waiting for confirmation}} →"
   },
   "skills": {
     "title": "Skills",
@@ -355,10 +360,12 @@
       "none": "no slot"
     },
     "actions": {
-      "restore": "Restore",
       "toMain": "To main",
       "toSecondary": "To secondary",
-      "archive": "Archive"
+      "archive": "Archive",
+      "restoreMain": "Restore to main",
+      "restoreSecondary": "Restore to secondary",
+      "archiveConfirm": "Archive for sure?"
     },
     "tags": {
       "set": "Set attributes",
@@ -400,7 +407,7 @@
     "newHint": "A new activity becomes a candidate: when it repeats, the System will offer a skill.",
     "step2": "2 · Time in focus",
     "min": "{n} min",
-    "hours": "{n} h",
+    "hours": "{n, number} h",
     "customMin": "min",
     "focusHint": "Count the time you were actually focused, not the whole span.",
     "step3": "3 · How hard: tap to save",
@@ -443,7 +450,9 @@
     "condDays": "Active days {now}/{need}",
     "partOf": "Part of {parent}",
     "bonus": "Gives: +2% experience to skills where this attribute is primary, per point above 10 (up to +30%).",
-    "hpBonus": "Gives: +10 max HP per point above 10."
+    "hpBonus": "Gives: +10 max HP per point above 10.",
+    "unfoldNow": "Unfold now",
+    "unfoldConfirm": "Unfold? This cannot be undone"
   },
   "avatar": {
     "preview": "Your character",
@@ -554,7 +563,10 @@
     "savedWithRoutine": "Report saved. Your AI will process it at {time} and put drafts in the Journal; you just confirm them.",
     "savedNoRoutine": "Report saved. Tell Claude \"process my Status reports\": it will split the day into skills and put drafts in the Journal.",
     "routineHint": "Daily review is set up: your AI picks up reports at {time}.",
-    "noRoutineHint": "To have reports processed every day automatically, tell Claude with the Status connector: \"set up Status\"."
+    "noRoutineHint": "To have reports processed every day automatically, tell Claude with the Status connector: \"set up Status\".",
+    "pendingTitle": "Report saved and waiting to be processed",
+    "deleteReport": "Delete report",
+    "deleteReportConfirm": "Delete for sure?"
   },
   "settings": {
     "title": "Settings",
@@ -611,7 +623,8 @@
       "on": "Set up: {client} processes reports at {time}; the reminder to record a report comes at {report}.",
       "off": "Not set up. Tell Claude (or ChatGPT) with the Status connector: \"set up Status\". The AI will ask when you record your report and create a daily task: every evening it processes the report and puts drafts in the Journal.",
       "allow": "So the task doesn't wait for you, allow the Status tools without confirmation (Always allow) in the Status connector settings in Claude.",
-      "step": "Say \"set up Status\": the AI asks when you record your report and creates the daily review task."
+      "step": "Say \"set up Status\": the AI asks when you record your report and creates the daily review task.",
+      "otherClient": "AI"
     },
     "screenTitle": "Screen time"
   },
@@ -632,7 +645,7 @@
   },
   "privacy": {
     "title": "Privacy policy",
-    "updated": "Updated November 27, 2026",
+    "updated": "Updated December 22, 2026",
     "back": "← Home",
     "link": "Privacy",
     "sections": [
@@ -642,7 +655,7 @@
       },
       {
         "h": "Data we store",
-        "p": "Your email and name from your Google account (if you sign in with Google). What you enter yourself: activity entries, skills, sleep, well-being, evening report texts, settings and your character’s look. Technical data: sign-in times and tokens for connected AI assistants."
+        "p": "Your email and name from your Google account (if you sign in with Google). What you enter yourself: activity entries, skills, sleep, well-being, evening report texts, skill measurements, screen time per app (only if you set it up), sleep, workouts and steps from your watch or phone (if you connect them), your notification subscription, settings and your character’s look. Technical data: sign-in times and tokens for connected AI assistants."
       },
       {
         "h": "Why",
@@ -650,7 +663,7 @@
       },
       {
         "h": "Who else processes data",
-        "p": "Supabase (database and sign-in, servers in Canada), Vercel (website hosting), Anthropic (Claude parses the text of your evening report and onboarding story; only that text and skill names are sent). If you connect Claude or ChatGPT via MCP yourself, the assistant reads and writes your Status data on your behalf."
+        "p": "Supabase (database and sign-in, servers in Canada), Vercel (website hosting), your browser’s push service (Google, Apple or Mozilla delivers reminders if you turn them on), Anthropic (Claude parses the text of your evening report and onboarding story; only that text and skill names are sent). If you connect Claude or ChatGPT via MCP yourself, the assistant reads and writes your Status data on your behalf."
       },
       {
         "h": "Google",
@@ -711,17 +724,17 @@
     "letterHint": "Claude can write a living letter: open a chat with Status connected and write \"Write the week's letter for Status\".",
     "letter": {
       "quiet": "This week had no entries. That happens: rest, illness, other concerns. The System takes nothing away.",
-      "quietPrev": "The week before had {hours} h of focused work, and those hours are still there in your skills.",
+      "quietPrev": "The week before had {hours, number} h of focused work, and those hours are still there in your skills.",
       "quietEnd": "One short entry is enough to continue.",
-      "opening": "This week: {hours} h of focused time, {days, plural, one {# day} other {# days}} with entries, {entries} entries.",
-      "topSkill": "Most of the time went to \"{skill}\": {hours} h.",
+      "opening": "This week: {hours, number} h of focused time, {days, plural, one {# day} other {# days}} with entries, {entries} entries.",
+      "topSkill": "Most of the time went to \"{skill}\": {hours, number} h.",
       "breadth": "A varied week: {count, plural, one {# domain} other {# domains}}: {domains}.",
       "levelUp": "Character level rose from {from} to {to}.",
       "rankUp": "\"{skill}\" is now at rank \"{rank}\".",
       "newSkills": "New skills on the list: {skills}.",
       "title": "Title earned: \"{title}\".",
-      "moreThanPrev": "That is {hours} h more than the week before.",
-      "lessThanPrev": "That is {hours} h less than the week before. Load varies, and that is fine.",
+      "moreThanPrev": "That is {hours, number} h more than the week before.",
+      "lessThanPrev": "That is {hours, number} h less than the week before. Load varies, and that is fine.",
       "steady": "About the same as the week before: a steady pace.",
       "closing": "[System] The week's data is saved in the Chronicle."
     },
@@ -739,7 +752,9 @@
     "elapsed": "{minutes} min",
     "tooShort": "Less than a minute: nothing to log.",
     "focusQuestion": "How much of this time were you really focused?",
-    "focusValue": "{percent}% → {minutes} min focused"
+    "focusValue": "{percent}% → {minutes} min focused",
+    "forgotten": "The timer ran for too long, as if it was left on. How many minutes was it really?",
+    "confirmDiscard": "Discard for sure?"
   },
   "classes": {
     "title": "Class",
@@ -862,7 +877,7 @@
       "body": "type: walking\nsteps: [Sum]",
       "steps": [
         "Trigger Time of Day, e.g. 22:00, daily.",
-        "Find Health Samples: type Steps, start date today.",
+        "Find Health Samples: type Steps, start date today. With an Apple Watch, add the filter Source is your watch, otherwise watch and phone steps are added together.",
         "Calculate Statistics: Sum."
       ]
     },
@@ -874,7 +889,7 @@
   "screen": {
     "intro": "Your daily limit for tracked apps (social media, video, games). If yesterday was over it, you get the Doomscrolling status in the morning: minus 5% HP for every hour over the limit, at most 15%. XP for what you did does not change.",
     "noLimit": "No limit",
-    "hours": "{h} h",
+    "hours": "{h, number} h",
     "how": "Time comes from an iPhone automation with the links below or from your evening report: say \"4 hours on Instagram\" and Claude records it.",
     "links": {
       "title": "Automatic tracking on iPhone",
@@ -896,5 +911,12 @@
       "appPlaceholder": "For example, Instagram",
       "renew": "Make new links (the old ones stop working)"
     }
+  },
+  "errorPage": {
+    "title": "[System] Failure",
+    "text": "This screen did not load. Your data is safe: try again.",
+    "retry": "Retry",
+    "notFound": "There is no such page.",
+    "home": "Home"
   }
 }

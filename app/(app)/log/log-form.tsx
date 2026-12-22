@@ -24,7 +24,7 @@ interface SkillOption {
 /**
  * Быстрый лог (SPEC 4.3): навык → длительность → интенсивность. Тап по интенсивности сохраняет запись.
  */
-export function LogForm({ skills, candidates }: { skills: SkillOption[]; candidates: string[] }) {
+export function LogForm({ skills, candidates }: { skills: SkillOption[]; candidates: { key: string; name: string }[] }) {
   const t = useTranslations("log");
   const router = useRouter();
   const { run, pending } = useSystem();
@@ -40,8 +40,8 @@ export function LogForm({ skills, candidates }: { skills: SkillOption[]; candida
 
   const q = query.trim().toLowerCase();
   const shown = (q ? skills.filter((s) => s.name.toLowerCase().includes(q)) : skills).slice(0, 12);
-  const shownCandidates = (q ? candidates.filter((c) => c.toLowerCase().includes(q)) : candidates).slice(0, 6);
-  const exact = skills.some((s) => s.name.toLowerCase() === q) || candidates.some((c) => c.toLowerCase() === q);
+  const shownCandidates = (q ? candidates.filter((c) => c.name.toLowerCase().includes(q)) : candidates).slice(0, 6);
+  const exact = skills.some((s) => s.name.toLowerCase() === q) || candidates.some((c) => c.name.toLowerCase() === q);
   const chosen = skillId ? skills.find((s) => s.id === skillId)?.name : newActivity;
 
   const save = (intensity: number) => {
@@ -51,6 +51,7 @@ export function LogForm({ skills, candidates }: { skills: SkillOption[]; candida
       const r = await logActivity({
         skillId,
         newActivity: skillId ? null : newActivity,
+        clusterKey: skillId ? null : candidates.find((c) => c.name === newActivity)?.key,
         minutes: Math.round(m),
         intensity,
         novelty,
@@ -89,15 +90,15 @@ export function LogForm({ skills, candidates }: { skills: SkillOption[]; candida
           ))}
           {shownCandidates.map((c) => (
             <Chip
-              key={`cand:${c}`}
-              selected={newActivity === c}
+              key={`cand:${c.key}`}
+              selected={newActivity === c.name}
               className="border-dashed"
               onClick={() => {
-                setNewActivity(c);
+                setNewActivity(c.name);
                 setSkillId(null);
               }}
             >
-              {c}
+              {c.name}
             </Chip>
           ))}
           {q.length >= 2 && !exact && (
@@ -136,6 +137,11 @@ export function LogForm({ skills, candidates }: { skills: SkillOption[]; candida
           />
         </div>
         <p className="mt-2 text-xs text-muted">{t("focusHint")}</p>
+        {chosen && (minutes ?? Number(custom)) ? (
+          <p className="mt-2 font-mono text-sm text-accent">
+            {chosen} · {t("min", { n: minutes ?? Number(custom) })}
+          </p>
+        ) : null}
       </Panel>
 
       <Panel title={t("step3")}>
